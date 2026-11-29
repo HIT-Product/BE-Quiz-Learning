@@ -14,4 +14,6 @@ const review = {
   })
 }
 
-export default { review }
+const star = { params: review.params, body: Joi.object({ starred: Joi.boolean().required() }) }
+
+export default { review, star }

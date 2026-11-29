@@ -8,7 +8,8 @@ const FLASHCARD_TYPES = Object.values(FLASHCARD_TYPE)
 const FLASHCARD_SOURCE = {
   MANUAL: 'manual',
   IMPORT: 'import',
-  COPY: 'copy'
+  COPY: 'copy',
+  AI: 'ai'
 }
 
 const FLASHCARD_SOURCES = Object.values(FLASHCARD_SOURCE)

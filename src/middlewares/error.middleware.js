@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { isFlashcardAiRequest } from '../utils/flashcardAiRequest.js'
 import { StatusCodes, getReasonPhrase } from 'http-status-codes'
 
 import { logger } from '../utils/index.js'
@@ -25,7 +26,8 @@ const errorConverter = (err, req, res, next) => {
 const errorHandler = async (err, req, res, next) => {
   let { statusCode, message } = err
 
-  if (envConfig.server.nodeEnv === 'production' && !err.isOperational) {
+  const sensitiveRequest = isFlashcardAiRequest(req)
+  if ((sensitiveRequest || envConfig.server.nodeEnv === 'production') && !err.isOperational) {
     statusCode = StatusCodes.INTERNAL_SERVER_ERROR
     message = 'Server xảy ra lỗi, vui lòng thử lại sau.'
   }
@@ -35,11 +37,11 @@ const errorHandler = async (err, req, res, next) => {
   const response = {
     statusCode,
     message,
-    ...(envConfig.server.nodeEnv === 'development' && { stack: err.stack })
+    ...(envConfig.server.nodeEnv === 'development' && !sensitiveRequest && { stack: err.stack })
   }
 
   if (envConfig.server.nodeEnv === 'development') {
-    logger.error(err.stack || err)
+    logger.error(sensitiveRequest ? 'Flashcard AI request failed with HTTP ' + statusCode : err.stack || err)
   }
 
   return res.status(statusCode).send(response)

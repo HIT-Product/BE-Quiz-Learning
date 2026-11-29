@@ -1,11 +1,13 @@
 import { StatusCodes } from 'http-status-codes'
+import { recordCardReview } from './cardReview.service.js'
 
-import { DECK_VISIBILITY, LEARNING_STATUS, QUESTION_LIMITS, QUESTION_TYPE } from '../../constants/index.js'
-import { deckModel, flashcardModel, quizAttemptModel, cardProgressModel, userModel } from '../../models/index.js'
+import { DECK_VISIBILITY, QUESTION_LIMITS, QUESTION_TYPE } from '../../constants/index.js'
+import { deckModel, flashcardModel, quizAttemptModel, userModel } from '../../models/index.js'
 import { ApiError } from '../../utils/index.js'
 import { shuffle, matchAnswer } from '../../utils/quiz.js'
 import { buildMultipleChoice, buildTrueFalse, buildWritten } from './question.service.js'
 import { STUDY_ACTIVITY_SOURCE, recordStudyActivity } from './studyActivity.service.js'
+import mongoose from 'mongoose'
 
 // Kiểm tra quyền truy cập deck.
 const getAccessibleDeck = async (deckId, userId) => {
@@ -35,12 +37,9 @@ const generate = async (deckId, userId, config) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Bộ thẻ chưa có thẻ học nào.')
   }
 
-  const types = config.types && config.types.length ? config.types : [QUESTION_TYPE.MULTIPLE_CHOICE]
-
-  const needsOtherCards = types.includes(QUESTION_TYPE.MULTIPLE_CHOICE) || types.includes(QUESTION_TYPE.TRUE_FALSE)
-  if (needsOtherCards && cards.length < 2) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Cần ít nhất 2 thẻ cho dạng trắc nghiệm hoặc đúng/sai.')
-  }
+  const types = cards.length === 1
+    ? [QUESTION_TYPE.WRITTEN]
+    : config.types?.length ? config.types : [QUESTION_TYPE.MULTIPLE_CHOICE]
 
   const user = await userModel.findById(userId).select('defaultQuizSize')
   const limit = config.limit || user?.defaultQuizSize || QUESTION_LIMITS.DEFAULT_QUIZ_LIMIT
@@ -82,47 +81,57 @@ const submit = async (deckId, userId, payload) => {
 
   const { attemptId, answers } = payload
 
-  const attempt = await quizAttemptModel.findOne({ _id: attemptId, userId, deckId, submittedAt: null })
+  const selector = { _id: attemptId, userId, deckId }
+  const attempt = await quizAttemptModel.findOne(selector)
   if (!attempt) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt làm bài hoặc bài đã được nộp.')
   }
+  let saved = attempt
+  if (!attempt.submittedAt) {
+    const selectedMap = new Map(answers.map((a) => [a.questionId, a.selectedAnswer]))
 
-  const selectedMap = new Map(answers.map((a) => [a.questionId, a.selectedAnswer]))
-
-  let correctCount = 0
-  for (const ans of attempt.answers) {
-    const selected = selectedMap.get(ans._id.toString()) ?? null
-    ans.selectedAnswer = selected
-    ans.isCorrect = matchAnswer(selected || '', ans.correctAnswer)
-    if (ans.isCorrect) correctCount++
-  }
-
-  attempt.correctCount = correctCount
-  attempt.score = Math.round((correctCount / attempt.totalQuestions) * QUESTION_LIMITS.SCORE_PERCENT_MAX)
-  attempt.submittedAt = new Date()
-  await attempt.save()
-
-  const progressOps = attempt.answers.map((ans) => ({
-    updateOne: {
-      filter: { userId, flashcardId: ans.flashcardId },
-      update: {
-        $set: {
-          status: ans.isCorrect ? LEARNING_STATUS.REMEMBERED : LEARNING_STATUS.LEARNING,
-          lastReviewedAt: new Date()
-        },
-        $inc: { reviewCount: 1 },
-        $setOnInsert: { userId, flashcardId: ans.flashcardId }
-      },
-      upsert: true
+    let correctCount = 0
+    for (const ans of attempt.answers) {
+      const selected = selectedMap.get(ans._id.toString()) ?? null
+      ans.selectedAnswer = selected
+      ans.isCorrect = matchAnswer(selected || '', ans.correctAnswer)
+      if (ans.isCorrect) correctCount++
     }
-  }))
-  if (progressOps.length > 0) {
-    await cardProgressModel.bulkWrite(progressOps)
+
+    attempt.correctCount = correctCount
+    attempt.score = Math.round((correctCount / attempt.totalQuestions) * QUESTION_LIMITS.SCORE_PERCENT_MAX)
+    attempt.submittedAt = new Date()
+    saved = await quizAttemptModel.findOneAndUpdate(
+      { ...selector, submittedAt: null },
+      { $set: {
+        answers: attempt.answers,
+        correctCount: attempt.correctCount,
+        score: attempt.score,
+        submittedAt: attempt.submittedAt
+      } },
+      { new: true }
+    )
+    if (!saved) saved = await quizAttemptModel.findOne(selector)
   }
-
-  await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.QUIZ, attempt.submittedAt)
-
-  return attempt
+  if (!saved) throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt làm bài.')
+  await Promise.all(saved.answers.map((answer) =>
+    recordCardReview(userId, answer.flashcardId, answer.isCorrect, saved.submittedAt)
+  ))
+  await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.QUIZ, saved.submittedAt)
+  return saved
 }
 
-export default { generate, submit }
+const getAttempt = async (deckId, userId, attemptId, submitted) => {
+  if (!mongoose.isObjectIdOrHexString(deckId) || !mongoose.isObjectIdOrHexString(attemptId)) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy kết quả bài kiểm tra.')
+  }
+  await getAccessibleDeck(deckId, userId)
+  const query = quizAttemptModel.findOne({
+    _id: attemptId, userId, deckId, submittedAt: submitted ? { $ne: null } : null
+  })
+  const result = await (submitted ? query : query.select('_id'))
+  if (!result) throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy kết quả bài kiểm tra.')
+  return result
+}
+
+export default { generate, submit, getAttempt }
