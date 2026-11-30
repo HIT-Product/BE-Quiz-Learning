@@ -10,11 +10,16 @@ const list = catchAsync(async (req, res) => {
 })
 
 // [GET] /decks/public
-const listPublic = async (req, res) => {
+const listPublic = catchAsync(async (req, res) => {
   const { q, sort, page, limit } = req.query
   const result = await deckService.listPublic({ q, sort, page, limit })
   res.status(StatusCodes.OK).json(result)
-}
+})
+
+const getPublicPreview = catchAsync(async (req, res) => {
+  const deck = await deckService.getPublicById(req.params.id, { preview: true })
+  res.status(StatusCodes.OK).json(response(StatusCodes.OK, 'Lấy thẻ xem trước thành công.', deck))
+})
 
 // [GET] /decks/public/:id
 const getPublicById = catchAsync(async (req, res) => {
@@ -52,4 +57,4 @@ const copy = catchAsync(async (req, res) => {
   res.status(StatusCodes.CREATED).json(response(StatusCodes.CREATED, 'Sao chép bộ thẻ thành công.', deck))
 })
 
-export default { list, listPublic, getPublicById, getById, create, update, remove, copy }
+export default { list, listPublic, getPublicPreview, getPublicById, getById, create, update, remove, copy }

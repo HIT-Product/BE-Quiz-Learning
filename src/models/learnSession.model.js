@@ -1,4 +1,5 @@
 import mongoose, { model } from 'mongoose'
+import { guestStudyExpiry } from '../utils/guestStudy.js'
 
 import {
   QUESTION_TYPE,
@@ -89,5 +90,7 @@ learnSessionSchema.index(
     partialFilterExpression: { status: LEARN_SESSION_STATUS.IN_PROGRESS }
   }
 )
+
+learnSessionSchema.plugin(guestStudyExpiry)
 
 export default model('LearnSession', learnSessionSchema)

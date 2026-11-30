@@ -277,7 +277,7 @@ test('learning APIs work together end to end', { skip: !enabled }, async () => {
   const answerByCardId = new Map(cards.map((card) => [card._id.toString(), card.back]))
 
   const unauthorized = await fetch(`${baseUrl}/decks/${deckId}/study`)
-  assert.equal(unauthorized.status, 401)
+  assert.equal(unauthorized.status, 404)
 
   const invalidDeckId = await api('/decks/not-an-object-id/learn')
   assert.equal(invalidDeckId.response.status, 400)

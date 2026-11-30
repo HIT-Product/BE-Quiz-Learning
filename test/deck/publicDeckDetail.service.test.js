@@ -7,11 +7,13 @@ import deckService from '../../src/services/client/deck.service.js'
 
 const originalFindOne = deckModel.findOne
 const originalFindCards = flashcardModel.find
+const originalCountCards = flashcardModel.countDocuments
 const originalFindUser = userModel.findById
 
 afterEach(() => {
   deckModel.findOne = originalFindOne
   flashcardModel.find = originalFindCards
+  flashcardModel.countDocuments = originalCountCards
   userModel.findById = originalFindUser
 })
 
@@ -68,5 +70,39 @@ describe('deckService.getPublicById', () => {
       assert.equal(error.statusCode, 404)
       return true
     })
+    await assert.rejects(deckService.getPublicById('private-deck', { preview: true }), {
+      statusCode: 404
+    })
+  })
+
+  test('giới hạn xem trước và chỉ trả dữ liệu công khai cần cho khách', async () => {
+    const deck = { _id: 'deck-1', ownerId: 'owner-1', folderId: 'private-folder', title: 'Public deck' }
+    const cards = [{ _id: 'card-1', front: 'A', back: 'B' }]
+    deckModel.findOne = (filter) => {
+      assert.deepEqual(filter, { _id: deck._id, visibility: DECK_VISIBILITY.PUBLIC })
+      return { lean: async () => deck }
+    }
+    const query = {
+      sort: () => query,
+      limit: (limit) => assert.equal(limit, 5),
+      select: (fields) => {
+        assert.equal(fields, 'front back')
+        return { lean: async () => cards }
+      }
+    }
+    flashcardModel.find = () => query
+    flashcardModel.countDocuments = async () => 12
+    userModel.findById = () => ({
+      select: (fields) => {
+        assert.equal(fields, 'displayName avatarUrl -_id')
+        return { lean: async () => ({ displayName: 'Tác giả' }) }
+      }
+    })
+
+    const result = await deckService.getPublicById(deck._id, { preview: true })
+    assert.equal(result.cardCount, 12)
+    assert.deepEqual(result.cards, cards)
+    assert.equal(result.ownerId, undefined)
+    assert.equal(result.folderId, undefined)
   })
 })

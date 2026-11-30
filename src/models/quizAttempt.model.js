@@ -1,4 +1,5 @@
 import mongoose, { model } from 'mongoose'
+import { guestStudyExpiry } from '../utils/guestStudy.js'
 import { QUIZ_QUESTION_TYPES } from '../constants/index.js'
 
 const quizAnswerSchema = new mongoose.Schema(
@@ -79,5 +80,7 @@ const quizAttemptSchema = new mongoose.Schema(
 )
 
 quizAttemptSchema.index({ submittedAt: -1 })
+
+quizAttemptSchema.plugin(guestStudyExpiry)
 
 export default model('QuizAttempt', quizAttemptSchema)

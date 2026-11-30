@@ -19,6 +19,7 @@ import { logger, response } from './utils/index.js'
 import { envConfig, connectDB, passport } from './configs/index.js'
 import { redisClient } from './configs/redis.config.js'
 import { errorMiddleware, morganMiddleware } from './middlewares/index.js'
+import { formatMongoDebug } from './utils/flashcardAiRequest.js'
 
 const app = express()
 const httpServer = http.createServer(app)
@@ -64,7 +65,7 @@ app.set('trust proxy', APP_TRUST_PROXY)
 
 if (envConfig.server.nodeEnv === 'development') {
   app.use(morganMiddleware)
-  mongoose.set('debug', true)
+  mongoose.set('debug', (collection, method, ...args) => logger.debug(formatMongoDebug(collection, method, args)))
   logger.info('Running in development mode')
 }
 

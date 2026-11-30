@@ -1,7 +1,9 @@
+import mongoose from 'mongoose'
+import { recordCardReview } from './cardReview.service.js'
 import { StatusCodes } from 'http-status-codes'
 
-import { DECK_VISIBILITY, LEARNING_STATUS, QUESTION_LIMITS, QUESTION_TYPE } from '../../constants/index.js'
-import { deckModel, flashcardModel, quizAttemptModel, cardProgressModel, userModel } from '../../models/index.js'
+import { DECK_VISIBILITY, QUESTION_LIMITS, QUESTION_TYPE } from '../../constants/index.js'
+import { deckModel, flashcardModel, quizAttemptModel, userModel } from '../../models/index.js'
 import { ApiError } from '../../utils/index.js'
 import { shuffle, matchAnswer } from '../../utils/quiz.js'
 import { buildMultipleChoice, buildTrueFalse, buildWritten } from './question.service.js'
@@ -35,12 +37,9 @@ const generate = async (deckId, userId, config) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Bộ thẻ chưa có thẻ học nào.')
   }
 
-  const types = config.types && config.types.length ? config.types : [QUESTION_TYPE.MULTIPLE_CHOICE]
-
-  const needsOtherCards = types.includes(QUESTION_TYPE.MULTIPLE_CHOICE) || types.includes(QUESTION_TYPE.TRUE_FALSE)
-  if (needsOtherCards && cards.length < 2) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Cần ít nhất 2 thẻ cho dạng trắc nghiệm hoặc đúng/sai.')
-  }
+  const types = cards.length === 1
+    ? [QUESTION_TYPE.WRITTEN]
+    : config.types?.length ? config.types : [QUESTION_TYPE.MULTIPLE_CHOICE]
 
   const user = await userModel.findById(userId).select('defaultQuizSize')
   const limit = config.limit || user?.defaultQuizSize || QUESTION_LIMITS.DEFAULT_QUIZ_LIMIT
@@ -75,41 +74,6 @@ const generate = async (deckId, userId, config) => {
   }))
 
   return { attemptId: attempt._id, startedAt: attempt.startedAt, questions: safeQuestions }
-}
-
-// Đánh dấu mỗi lượt đã áp dụng ngay trên document tiến độ để có thể thử lại an toàn.
-const saveQuizProgress = async (attempt, userId) => {
-  const alreadyApplied = { $in: [attempt._id, { $ifNull: ['$appliedQuizAttempts', []] }] }
-  const isLatestReview = { $lte: [{ $ifNull: ['$lastReviewedAt', attempt.gradingAt] }, attempt.gradingAt] }
-  const progressOps = attempt.answers.map((answer) => ({
-    updateOne: {
-      filter: { userId, flashcardId: answer.flashcardId },
-      update: [
-        {
-          $set: {
-            status: {
-              $cond: [
-                { $and: [{ $not: [alreadyApplied] }, isLatestReview] },
-                answer.isCorrect ? LEARNING_STATUS.REMEMBERED : LEARNING_STATUS.LEARNING,
-                '$status'
-              ]
-            },
-            lastReviewedAt: { $cond: [isLatestReview, attempt.gradingAt, '$lastReviewedAt'] },
-            reviewCount: { $add: [{ $ifNull: ['$reviewCount', 0] }, { $cond: [alreadyApplied, 0, 1] }] },
-            appliedQuizAttempts: { $setUnion: [{ $ifNull: ['$appliedQuizAttempts', []] }, [attempt._id]] }
-          }
-        }
-      ],
-      upsert: true
-    }
-  }))
-  if (!progressOps.length) return
-  try {
-    await cardProgressModel.bulkWrite(progressOps)
-  } catch (error) {
-    if (error.code !== 11000) throw error
-    await cardProgressModel.bulkWrite(progressOps)
-  }
 }
 
 // Chấm và nộp quiz.
@@ -149,7 +113,9 @@ const submit = async (deckId, userId, { attemptId, answers }) => {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt làm bài hoặc bài đã được nộp.')
   }
   if (!attempt.submittedAt) {
-    await saveQuizProgress(attempt, userId)
+    await Promise.all(attempt.answers.map((answer) =>
+      recordCardReview(userId, answer.flashcardId, answer.isCorrect, attempt.gradingAt, undefined, attempt._id)
+    ))
     await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.QUIZ, attempt.gradingAt)
     const submitted = await quizAttemptModel.findOneAndUpdate(
       { ...attemptFilter, submittedAt: null },
@@ -161,13 +127,17 @@ const submit = async (deckId, userId, { attemptId, answers }) => {
   return quizAttemptModel.findOne(attemptFilter)
 }
 
-const getResult = async (deckId, userId, attemptId) => {
-  const attempt = await quizAttemptModel
-    .findOne({ _id: attemptId, userId, deckId, submittedAt: { $ne: null } })
-    .select('totalQuestions correctCount score startedAt submittedAt answers')
-    .lean()
-  if (!attempt) throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy kết quả bài kiểm tra.')
-  return attempt
+const getAttempt = async (deckId, userId, attemptId, submitted) => {
+  if (!mongoose.isObjectIdOrHexString(deckId) || !mongoose.isObjectIdOrHexString(attemptId)) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy kết quả bài kiểm tra.')
+  }
+  await getAccessibleDeck(deckId, userId)
+  const query = quizAttemptModel.findOne({
+    _id: attemptId, userId, deckId, submittedAt: submitted ? { $ne: null } : null
+  })
+  const result = await (submitted ? query : query.select('_id'))
+  if (!result) throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy kết quả bài kiểm tra.')
+  return result
 }
 
-export default { generate, submit, getResult }
+export default { generate, submit, getAttempt }

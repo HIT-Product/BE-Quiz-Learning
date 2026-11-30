@@ -1,8 +1,11 @@
 import { Router } from 'express'
+import Joi from 'joi'
 
 import { studyRoomController } from '../../controllers/client/index.js'
 import { validateMiddleware, authMiddleware, rateLimitMiddleware } from '../../middlewares/index.js'
 import { studyRoomValidation } from '../../validations/client/index.js'
+import roomQuizService from '../../services/client/roomQuiz.service.js'
+import { catchAsync, response } from '../../utils/index.js'
 
 const studyRoomRouter = Router()
 
@@ -58,5 +61,33 @@ studyRoomRouter.post(
   studyRoomController.mediaToken
 )
 studyRoomRouter.patch('/:id/close', validateMiddleware(studyRoomValidation.roomIdParam), studyRoomController.close)
+
+const id = Joi.string().hex().length(24)
+const roomQuizHandler = (action) => catchAsync(async (req, res) => {
+  const data = await action(req.params.id, req.user._id, req.body)
+  res.json(response(200, 'Đã cập nhật lượt học chung.', data))
+})
+const quizRoundBody = (body) => validateMiddleware({ ...studyRoomValidation.roomIdParam, body })
+studyRoomRouter.get('/:id/quiz', validateMiddleware(studyRoomValidation.roomIdParam), roomQuizHandler(roomQuizService.get))
+studyRoomRouter.post(
+  '/:id/quiz',
+  quizRoundBody(Joi.object({ deckId: id, retryRoundId: id }).xor('deckId', 'retryRoundId')),
+  roomQuizHandler(roomQuizService.start)
+)
+studyRoomRouter.post(
+  '/:id/quiz/submit',
+  quizRoundBody(Joi.object({
+    roundId: id.required(),
+    answers: Joi.array().max(10).items(Joi.object({
+      flashcardId: id.required(), answer: Joi.string().max(2000).allow('').required()
+    })).unique('flashcardId').required()
+  })),
+  roomQuizHandler(roomQuizService.submit)
+)
+studyRoomRouter.post(
+  '/:id/quiz/end',
+  quizRoundBody(Joi.object({ roundId: id.required() })),
+  roomQuizHandler(roomQuizService.end)
+)
 
 export default studyRoomRouter

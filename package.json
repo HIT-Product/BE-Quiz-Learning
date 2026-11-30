@@ -12,7 +12,9 @@
     "ioredis": "^5.11.1",
     "joi": "^18.2.3",
     "jsonwebtoken": "^9.0.3",
+    "jszip": "3.10.2",
     "livekit-server-sdk": "^2.17.0",
+    "mammoth": "1.13.0",
     "mongoose": "9.9.1",
     "morgan": "^1.11.0",
     "multer": "2.2.0",
@@ -21,9 +23,11 @@
     "papaparse": "^5.5.4",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
+    "pdfjs-dist": "6.5.438",
     "socket.io": "^4.8.3",
     "swagger-ui-express": "5.0.1",
-    "winston": "^3.19.0"
+    "winston": "^3.19.0",
+    "yauzl": "3.4.0"
   },
   "name": "be-quiz-learning",
   "version": "1.0.0",

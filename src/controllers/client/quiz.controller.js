@@ -16,8 +16,13 @@ const submit = catchAsync(async (req, res) => {
 })
 
 const getResult = catchAsync(async (req, res) => {
-  const attempt = await quizService.getResult(req.params.deckId, req.user._id, req.params.attemptId)
-  res.status(StatusCodes.OK).json(response(StatusCodes.OK, 'Lấy kết quả bài kiểm tra thành công.', attempt))
+  const data = await quizService.getAttempt(req.params.deckId, req.user._id, req.params.attemptId, true)
+  res.json(response(StatusCodes.OK, 'Đã tải kết quả bài kiểm tra.', data))
 })
 
-export default { generate, submit, getResult }
+const getOpenAttempt = catchAsync(async (req, res) => {
+  await quizService.getAttempt(req.params.deckId, req.user._id, req.params.attemptId, false)
+  res.sendStatus(204)
+})
+
+export default { generate, submit, getResult, getOpenAttempt }

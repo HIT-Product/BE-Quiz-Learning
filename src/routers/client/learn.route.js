@@ -1,12 +1,13 @@
 import { Router } from 'express'
+import studyActor from '../../middlewares/studyActor.middleware.js'
 
 import { learnController, learnSessionController } from '../../controllers/client/index.js'
-import { validateMiddleware, authMiddleware } from '../../middlewares/index.js'
+import { validateMiddleware } from '../../middlewares/index.js'
 import { learnValidation, learnSessionValidation } from '../../validations/client/index.js'
 
 const learnRouter = Router({ mergeParams: true })
 
-learnRouter.use(authMiddleware)
+learnRouter.use(studyActor)
 
 learnRouter.get('/', validateMiddleware(learnValidation.round), learnController.round)
 learnRouter.post('/answer', validateMiddleware(learnValidation.answer), learnController.answer)

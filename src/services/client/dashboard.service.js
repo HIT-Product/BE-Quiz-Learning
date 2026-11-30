@@ -3,12 +3,48 @@ import mongoose from 'mongoose'
 import {
   deckModel,
   flashcardModel,
+  learnSessionModel,
   folderModel,
   cardProgressModel,
   quizAttemptModel,
   studyActivityModel
 } from '../../models/index.js'
-import { calculateStudyStreak, toDateKey } from './studyActivity.service.js'
+import { calculateStudyStreak, shiftDateKey, toDateKey } from './studyActivity.service.js'
+
+const getStudyQueue = async (userId) => {
+  const cutoff = new Date(shiftDateKey(toDateKey(), 1) + 'T00:00:00+07:00')
+  const [sessions, queue] = await Promise.all([
+    learnSessionModel.aggregate([
+      { $match: { userId, status: 'in_progress', step: { $gt: 0 } } },
+      { $sort: { updatedAt: -1 } },
+      { $lookup: { from: deckModel.collection.name, localField: 'deckId', foreignField: '_id', as: 'deck' } },
+      { $unwind: '$deck' },
+      { $match: { $or: [{ 'deck.ownerId': userId }, { 'deck.visibility': 'public' }] } },
+      { $limit: 1 },
+      { $project: { deckId: 1, title: '$deck.title', updatedAt: 1 } }
+    ]),
+    cardProgressModel.aggregate([
+      { $match: { userId, $or: [{ status: 'learning' }, { nextReviewAt: { $lt: cutoff } }] } },
+      { $lookup: { from: flashcardModel.collection.name, localField: 'flashcardId', foreignField: '_id', as: 'card' } },
+      { $unwind: '$card' },
+      { $lookup: { from: deckModel.collection.name, localField: 'card.deckId', foreignField: '_id', as: 'deck' } },
+      { $unwind: '$deck' },
+      { $match: { $or: [{ 'deck.ownerId': userId }, { 'deck.visibility': 'public' }] } },
+      { $group: {
+        _id: '$deck._id',
+        title: { $first: '$deck.title' },
+        latest: { $max: '$lastReviewedAt' },
+        learning: { $sum: { $cond: [{ $eq: ['$status', 'learning'] }, 1, 0] } },
+        due: { $sum: { $cond: [
+          { $and: [{ $ne: [{ $ifNull: ['$nextReviewAt', null] }, null] }, { $lt: ['$nextReviewAt', cutoff] }] }, 1, 0
+        ] } }
+      } },
+      { $sort: { due: -1, latest: -1, _id: 1 } },
+      { $limit: 1 }
+    ])
+  ])
+  return { session: sessions[0] ?? null, deck: queue[0] ?? null }
+}
 
 // Tổng hợp dữ liệu Dashboard của một người dùng.
 const getOverview = async (userId) => {
@@ -16,7 +52,7 @@ const getOverview = async (userId) => {
   const ownerId = new mongoose.Types.ObjectId(userId)
 
   // Các truy vấn không phụ thuộc nhau nên được chạy song song.
-  const [totalDecks, totalFolders, progressAgg, quizAgg, activityDays, recentDecks, recentAttempts] = await Promise.all(
+  const [totalDecks, totalFolders, progressAgg, quizAgg, activityDays, recentDecks, recentAttempts, studyQueue] = await Promise.all(
     [
       deckModel.countDocuments({ ownerId }),
       folderModel.countDocuments({ ownerId }),
@@ -55,7 +91,8 @@ const getOverview = async (userId) => {
         .find({ userId: ownerId, submittedAt: { $ne: null } })
         .sort({ submittedAt: -1 })
         .limit(5)
-        .populate('deckId', 'title')
+        .populate('deckId', 'title'),
+      getStudyQueue(ownerId)
     ]
   )
 
@@ -89,6 +126,7 @@ const getOverview = async (userId) => {
       overallProgress
     },
     studyStreak,
+    studyQueue,
     progressByStatus,
     recentDecks,
     recentAttempts

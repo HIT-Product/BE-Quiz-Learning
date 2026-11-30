@@ -1,4 +1,5 @@
 import { StatusCodes } from 'http-status-codes'
+import { recordCardReview } from './cardReview.service.js'
 
 import { deckModel, flashcardModel, cardProgressModel, learnSessionModel } from '../../models/index.js'
 import { ApiError } from '../../utils/index.js'
@@ -190,17 +191,8 @@ const blockInfo = (session) => {
 }
 
 // Đồng bộ tiến độ thẻ.
-const syncProgress = async (userId, flashcardId, status) => {
-  await cardProgressModel.updateOne(
-    { userId, flashcardId },
-    {
-      $set: { status, lastReviewedAt: new Date() },
-      $inc: { reviewCount: 1 },
-      $setOnInsert: { userId, flashcardId }
-    },
-    { upsert: true }
-  )
-}
+const syncProgress = (userId, flashcardId, status) =>
+  recordCardReview(userId, flashcardId, status === LEARNING_STATUS.REMEMBERED)
 
 // Áp dụng kết quả trả lời vào trạng thái phiên học.
 const applyOutcome = (session, cs, outcome) => {
@@ -402,7 +394,7 @@ const resumeSession = async (session, cmap) => {
 }
 
 const startOrResume = async (deckId, userId, { mode = LEARN_SESSION_MODE.MASTER, config } = {}) => {
-  await getAccessibleDeck(deckId, userId)
+  const deck = await getAccessibleDeck(deckId, userId)
 
   const existing = await learnSessionModel.findOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (existing) {
@@ -418,11 +410,26 @@ const startOrResume = async (deckId, userId, { mode = LEARN_SESSION_MODE.MASTER,
 
   const cfg = buildConfig(mode, config)
   let pool = scopeFilter(cards, statusMap, progressMap, cfg.scope)
+  if (cfg.scope === LEARN_SCOPE.STARRED && pool.length === 0) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Chưa có thẻ được đánh dấu trong bộ này.')
+  }
   if (pool.length === 0) pool = cards
   if (cfg.sessionLimit) pool = pool.slice(0, cfg.sessionLimit)
 
+  if (deck.visibility === DECK_VISIBILITY.PUBLIC || cfg.scope === LEARN_SCOPE.STARRED) {
+    cfg.types = cfg.types.filter((type) => {
+      if (type === QUESTION_TYPE.MULTIPLE_CHOICE) {
+        return pool.every((card) => hasMultipleChoiceDistractor(card, cards))
+      }
+      return type !== QUESTION_TYPE.TRUE_FALSE || cards.length >= LEARN_SESSION_LIMITS.MIN_CARDS_FOR_MC_OR_TF
+    })
+    if (cfg.types.length === 0) cfg.types = [QUESTION_TYPE.WRITTEN]
+  }
+
   const needsMcOrTf = cfg.types.includes(QUESTION_TYPE.MULTIPLE_CHOICE) || cfg.types.includes(QUESTION_TYPE.TRUE_FALSE)
-  if (needsMcOrTf && pool.length < LEARN_SESSION_LIMITS.MIN_CARDS_FOR_MC_OR_TF) {
+  const availableCount = deck.visibility === DECK_VISIBILITY.PUBLIC || cfg.scope === LEARN_SCOPE.STARRED
+    ? cards.length : pool.length
+  if (needsMcOrTf && availableCount < LEARN_SESSION_LIMITS.MIN_CARDS_FOR_MC_OR_TF) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Can it nhat 2 the cho dang trac nghiem hoac dung/sai.')
   }
   if (
@@ -637,7 +644,11 @@ const reset = async (deckId, userId, { restart = false, resetProgress = false, m
   await learnSessionModel.deleteOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (resetProgress) {
     const flashcardIds = await flashcardModel.distinct('_id', { deckId })
-    await cardProgressModel.deleteMany({ userId, flashcardId: { $in: flashcardIds } })
+    const filter = { userId, flashcardId: { $in: flashcardIds } }
+    await cardProgressModel.deleteMany({ ...filter, starred: { $ne: true } })
+    await cardProgressModel.updateMany({ ...filter, starred: true }, {
+      $set: { status: LEARNING_STATUS.NEW, reviewCount: 0, lastReviewedAt: null, correctStreak: 0, nextReviewAt: null }
+    })
   }
   if (restart) {
     const session = await startOrResume(deckId, userId, { mode, config })

@@ -92,6 +92,8 @@ const copy = async (sourceDeckId, userId) => {
         deckId: newDeck._id,
         front: card.front,
         back: card.back,
+        ipa: card.ipa,
+        example: card.example,
         stem: card.stem,
         cardType: card.cardType,
         distractors: card.distractors,
@@ -116,6 +118,8 @@ const copy = async (sourceDeckId, userId) => {
   return newDeck
 }
 
+const publicListFields = { title: 1, description: 1, cardCount: 1, copyCount: 1, updatedAt: 1 }
+
 const listPublic = async ({ q, sort, page, limit } = {}) => {
   // Tự coerce + default vì middleware không ghi lại req.query, query params là string
   const pageNum = Math.max(1, Number(page) || 1)
@@ -125,10 +129,10 @@ const listPublic = async ({ q, sort, page, limit } = {}) => {
 
   const filter = { visibility: DECK_VISIBILITY.PUBLIC }
   let order = { createdAt: -1, _id: -1 }
-  let projection
+  let projection = publicListFields
   if (keyword) {
     filter.$text = { $search: keyword }
-    projection = { score: { $meta: 'textScore' } }
+    projection = { ...publicListFields, score: { $meta: 'textScore' } }
     if (!sort) order = { score: { $meta: 'textScore' }, ...order }
   }
   if (sort === 'popular') order = { copyCount: -1, ...order }
@@ -141,21 +145,25 @@ const listPublic = async ({ q, sort, page, limit } = {}) => {
 }
 
 // Lấy đầy đủ dữ liệu cho màn chi tiết deck công khai
-const getPublicById = async (deckId) => {
+const getPublicById = async (deckId, { preview = false } = {}) => {
   const deck = await deckModel.findOne({ _id: deckId, visibility: DECK_VISIBILITY.PUBLIC }).lean()
   if (!deck) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy bộ thẻ công khai.')
   }
 
-  const [owner, cards] = await Promise.all([
-    userModel.findById(deck.ownerId).select('displayName avatarUrl').lean(),
-    flashcardModel
-      .find({ deckId: deck._id })
-      .sort({ sortOrder: 1, createdAt: 1 })
-      .select('front back stem cardType distractors sortOrder')
-      .lean()
+  const filter = { deckId: deck._id }
+  const cardsQuery = flashcardModel.find(filter).sort({ sortOrder: 1, createdAt: 1 })
+  if (preview) cardsQuery.limit(5)
+  const [owner, cards, totalCards] = await Promise.all([
+    userModel.findById(deck.ownerId).select(preview ? 'displayName avatarUrl -_id' : 'displayName avatarUrl').lean(),
+    cardsQuery.select(preview ? 'front back' : 'front back stem cardType distractors sortOrder').lean(),
+    preview ? flashcardModel.countDocuments(filter) : null
   ])
 
+  if (preview) {
+    const { _id, title, description, copyCount } = deck
+    return { _id, title, description, copyCount, owner, cards, cardCount: totalCards }
+  }
   return { ...deck, owner, cards, cardCount: cards.length }
 }
 

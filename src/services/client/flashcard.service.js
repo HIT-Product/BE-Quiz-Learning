@@ -1,5 +1,6 @@
 import { StatusCodes } from 'http-status-codes'
 import Papa from 'papaparse'
+import { withDeckWriteLock } from './flashcardWriteLock.js'
 
 import { ApiError } from '../../utils/index.js'
 import { deckModel, flashcardModel } from '../../models/index.js'
@@ -35,9 +36,16 @@ const list = async (deckId, ownerId) => {
 }
 
 // Tạo flashcard
-const create = async (deckId, ownerId, { front, back, sortOrder, distractors }) => {
+const create = async (deckId, ownerId, { front, back, sortOrder, distractors, ipa, example }) => {
   await assertOwnedDeck(deckId, ownerId)
 
+  return withDeckWriteLock(deckId, () => insertCard(deckId, { front, back, sortOrder, distractors, ipa, example }))
+}
+
+const insertCard = async (deckId, { front, back, sortOrder, distractors, ipa, example }) => {
+  if (await flashcardModel.countDocuments({ deckId }) >= IMPORT_LIMITS.DECK_CARD_LIMIT) {
+    throw new ApiError(StatusCodes.UNPROCESSABLE_ENTITY, 'Bộ thẻ chứa tối đa 500 thẻ.')
+  }
   let order = sortOrder
   if (order === undefined) {
     const last = await flashcardModel.findOne({ deckId }).sort({ sortOrder: -1 })
@@ -63,6 +71,8 @@ const create = async (deckId, ownerId, { front, back, sortOrder, distractors }) 
     deckId,
     front,
     back: finalBack,
+    ipa,
+    example,
     stem,
     distractors: finalDistractors,
     cardType,
@@ -267,7 +277,7 @@ const importCards = async (deckId, ownerId, { rawText, columnMapping, options, d
     hasHeader: options?.hasHeader !== false
   }
 
-  const deck = await assertOwnedDeck(deckId, ownerId)
+  await assertOwnedDeck(deckId, ownerId)
   const { rows } = parseCsv(rawText, opts)
   const dataRows = getImportRows(rows, opts.hasHeader)
 
@@ -318,10 +328,15 @@ const importCards = async (deckId, ownerId, { rawText, columnMapping, options, d
     return { imported: 0, skipped, preview: [] }
   }
 
-  if ((deck.cardCount || 0) + cards.length > IMPORT_LIMITS.DECK_CARD_LIMIT) {
+  return withDeckWriteLock(deckId, () => insertImportedCards(deckId, cards, skipped, dryRun))
+}
+
+const insertImportedCards = async (deckId, cards, skipped, dryRun) => {
+  const cardCount = await flashcardModel.countDocuments({ deckId })
+  if (cardCount + cards.length > IMPORT_LIMITS.DECK_CARD_LIMIT) {
     throw new ApiError(
       StatusCodes.UNPROCESSABLE_ENTITY,
-      `Bộ thẻ chứa tối đa ${IMPORT_LIMITS.DECK_CARD_LIMIT} thẻ. Hiện có ${deck.cardCount || 0} thẻ và bạn đang thêm ${cards.length} thẻ.`
+      `Bộ thẻ chứa tối đa ${IMPORT_LIMITS.DECK_CARD_LIMIT} thẻ. Hiện có ${cardCount} thẻ và bạn đang thêm ${cards.length} thẻ.`
     )
   }
 

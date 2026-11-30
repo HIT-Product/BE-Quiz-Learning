@@ -9,7 +9,7 @@ const start = {
   params: Joi.object({ deckId: objectId.required() }),
   query: Joi.object({
     filter: Joi.string()
-      .valid('all', ...LEARNING_STATUSES)
+      .valid('all', 'starred', 'due', 'in-progress', ...LEARNING_STATUSES)
       .default('all')
   })
 }
@@ -24,4 +24,6 @@ const review = {
   })
 }
 
-export default { start, review }
+const star = { params: review.params, body: Joi.object({ starred: Joi.boolean().required() }) }
+
+export default { start, review, star }
