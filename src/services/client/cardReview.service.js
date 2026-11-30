@@ -7,7 +7,8 @@ export async function recordCardReview(
   flashcardId,
   remembered,
   reviewedAt = new Date(),
-  status = remembered ? LEARNING_STATUS.REMEMBERED : LEARNING_STATUS.LEARNING
+  status = remembered ? LEARNING_STATUS.REMEMBERED : LEARNING_STATUS.LEARNING,
+  quizAttemptId
 ) {
   const guest = guestStudy.getStore()
   const nextStreak = remembered ? { $add: [{ $ifNull: ['$correctStreak', 0] }, 1] } : 0
@@ -15,6 +16,9 @@ export async function recordCardReview(
     ? { $arrayElemAt: [[1, 3, 7, 14], { $min: [{ $ifNull: ['$correctStreak', 0] }, 3] }] }
     : 1
   const newer = { $lt: [{ $ifNull: ['$lastReviewedAt', new Date(0)] }, reviewedAt] }
+  const applied = { $ifNull: ['$appliedQuizAttempts', []] }
+  const unapplied = quizAttemptId ? { $not: [{ $in: [quizAttemptId, applied] }] } : newer
+  const updateSchedule = quizAttemptId ? { $and: [unapplied, newer] } : newer
   const filter = { userId, flashcardId }
   const dueDate = {
     $dateAdd: {
@@ -26,11 +30,12 @@ export async function recordCardReview(
   const pipeline = [
     {
       $set: {
-        status: { $cond: [newer, status, '$status'] },
-        reviewCount: { $cond: [newer, { $add: [{ $ifNull: ['$reviewCount', 0] }, 1] }, '$reviewCount'] },
-        nextReviewAt: { $cond: [newer, dueDate, '$nextReviewAt'] },
-        correctStreak: { $cond: [newer, nextStreak, '$correctStreak'] },
-        lastReviewedAt: { $cond: [newer, reviewedAt, '$lastReviewedAt'] },
+        status: { $cond: [updateSchedule, status, '$status'] },
+        reviewCount: { $cond: [unapplied, { $add: [{ $ifNull: ['$reviewCount', 0] }, 1] }, '$reviewCount'] },
+        nextReviewAt: { $cond: [updateSchedule, dueDate, '$nextReviewAt'] },
+        correctStreak: { $cond: [updateSchedule, nextStreak, '$correctStreak'] },
+        lastReviewedAt: { $cond: [updateSchedule, reviewedAt, '$lastReviewedAt'] },
+        ...(quizAttemptId && { appliedQuizAttempts: { $setUnion: [applied, [quizAttemptId]] } }),
         ...(guest && { guestExpiresAt: guest.expiresAt })
       }
     }

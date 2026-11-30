@@ -1,5 +1,6 @@
-import { StatusCodes } from 'http-status-codes'
+import mongoose from 'mongoose'
 import { recordCardReview } from './cardReview.service.js'
+import { StatusCodes } from 'http-status-codes'
 
 import { DECK_VISIBILITY, QUESTION_LIMITS, QUESTION_TYPE } from '../../constants/index.js'
 import { deckModel, flashcardModel, quizAttemptModel, userModel } from '../../models/index.js'
@@ -7,7 +8,6 @@ import { ApiError } from '../../utils/index.js'
 import { shuffle, matchAnswer } from '../../utils/quiz.js'
 import { buildMultipleChoice, buildTrueFalse, buildWritten } from './question.service.js'
 import { STUDY_ACTIVITY_SOURCE, recordStudyActivity } from './studyActivity.service.js'
-import mongoose from 'mongoose'
 
 // Kiểm tra quyền truy cập deck.
 const getAccessibleDeck = async (deckId, userId) => {
@@ -57,6 +57,7 @@ const generate = async (deckId, userId, config) => {
     submittedAt: null,
     answers: questions.map((q) => ({
       flashcardId: q.flashcardId,
+      type: q.type,
       questionText: q.questionText,
       correctAnswer: q.correctAnswer,
       selectedAnswer: null,
@@ -76,49 +77,54 @@ const generate = async (deckId, userId, config) => {
 }
 
 // Chấm và nộp quiz.
-const submit = async (deckId, userId, payload) => {
+const submit = async (deckId, userId, { attemptId, answers }) => {
   await getAccessibleDeck(deckId, userId)
 
-  const { attemptId, answers } = payload
+  const attemptFilter = { _id: attemptId, userId, deckId }
+  const selectedMap = new Map(answers.map((answer) => [answer.questionId, answer.selectedAnswer]))
+  let attempt = await quizAttemptModel.findOne(attemptFilter).select('+gradingAt')
+  if (!attempt) throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt làm bài.')
 
-  const selector = { _id: attemptId, userId, deckId }
-  const attempt = await quizAttemptModel.findOne(selector)
-  if (!attempt) {
+  if (!attempt.submittedAt && !attempt.gradingAt) {
+    const gradedAnswers = attempt.answers.map((answer) => {
+      const selectedAnswer = selectedMap.get(answer._id.toString()) ?? null
+      return {
+        ...answer.toObject(),
+        selectedAnswer,
+        isCorrect: matchAnswer(selectedAnswer || '', answer.correctAnswer)
+      }
+    })
+    const correctCount = gradedAnswers.filter((answer) => answer.isCorrect).length
+    const score = Math.round((correctCount / attempt.totalQuestions) * QUESTION_LIMITS.SCORE_PERCENT_MAX)
+    const graded = await quizAttemptModel
+      .findOneAndUpdate(
+        { ...attemptFilter, submittedAt: null, gradingAt: null },
+        { $set: { answers: gradedAnswers, correctCount, score, gradingAt: new Date() } },
+        { returnDocument: 'after' }
+      )
+      .select('+gradingAt')
+    attempt = graded ?? (await quizAttemptModel.findOne(attemptFilter).select('+gradingAt'))
+  }
+
+  if (
+    !attempt ||
+    !attempt.answers.every((answer) => answer.selectedAnswer === (selectedMap.get(answer._id.toString()) ?? null))
+  ) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt làm bài hoặc bài đã được nộp.')
   }
-  let saved = attempt
   if (!attempt.submittedAt) {
-    const selectedMap = new Map(answers.map((a) => [a.questionId, a.selectedAnswer]))
-
-    let correctCount = 0
-    for (const ans of attempt.answers) {
-      const selected = selectedMap.get(ans._id.toString()) ?? null
-      ans.selectedAnswer = selected
-      ans.isCorrect = matchAnswer(selected || '', ans.correctAnswer)
-      if (ans.isCorrect) correctCount++
-    }
-
-    attempt.correctCount = correctCount
-    attempt.score = Math.round((correctCount / attempt.totalQuestions) * QUESTION_LIMITS.SCORE_PERCENT_MAX)
-    attempt.submittedAt = new Date()
-    saved = await quizAttemptModel.findOneAndUpdate(
-      { ...selector, submittedAt: null },
-      { $set: {
-        answers: attempt.answers,
-        correctCount: attempt.correctCount,
-        score: attempt.score,
-        submittedAt: attempt.submittedAt
-      } },
-      { new: true }
+    await Promise.all(attempt.answers.map((answer) =>
+      recordCardReview(userId, answer.flashcardId, answer.isCorrect, attempt.gradingAt, undefined, attempt._id)
+    ))
+    await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.QUIZ, attempt.gradingAt)
+    const submitted = await quizAttemptModel.findOneAndUpdate(
+      { ...attemptFilter, submittedAt: null },
+      { $set: { submittedAt: attempt.gradingAt } },
+      { returnDocument: 'after' }
     )
-    if (!saved) saved = await quizAttemptModel.findOne(selector)
+    if (submitted) return submitted
   }
-  if (!saved) throw new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt làm bài.')
-  await Promise.all(saved.answers.map((answer) =>
-    recordCardReview(userId, answer.flashcardId, answer.isCorrect, saved.submittedAt)
-  ))
-  await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.QUIZ, saved.submittedAt)
-  return saved
+  return quizAttemptModel.findOne(attemptFilter)
 }
 
 const getAttempt = async (deckId, userId, attemptId, submitted) => {

@@ -1,6 +1,14 @@
 import mongoose from 'mongoose'
 
-import { deckModel, folderModel, cardProgressModel, flashcardModel, learnSessionModel, quizAttemptModel, studyActivityModel } from '../../models/index.js'
+import {
+  deckModel,
+  flashcardModel,
+  learnSessionModel,
+  folderModel,
+  cardProgressModel,
+  quizAttemptModel,
+  studyActivityModel
+} from '../../models/index.js'
 import { calculateStudyStreak, shiftDateKey, toDateKey } from './studyActivity.service.js'
 
 const getStudyQueue = async (userId) => {
@@ -44,23 +52,26 @@ const getOverview = async (userId) => {
   const ownerId = new mongoose.Types.ObjectId(userId)
 
   // Các truy vấn không phụ thuộc nhau nên được chạy song song.
-  const [totalDecks, totalFolders, cardAgg, progressAgg, quizAgg, activityDays, recentDecks, recentAttempts, studyQueue] =
-    await Promise.all([
+  const [totalDecks, totalFolders, progressAgg, quizAgg, activityDays, recentDecks, recentAttempts, studyQueue] = await Promise.all(
+    [
       deckModel.countDocuments({ ownerId }),
       folderModel.countDocuments({ ownerId }),
 
-      // Tổng số thẻ trong các deck do người dùng sở hữu.
-      deckModel.aggregate([{ $match: { ownerId } }, { $group: { _id: null, totalCards: { $sum: '$cardCount' } } }]),
-
-      // Số thẻ theo trạng thái học.
-      cardProgressModel.aggregate([
-        { $match: { userId: ownerId } },
-        { $lookup: { from: flashcardModel.collection.name, localField: 'flashcardId', foreignField: '_id', as: 'card' } },
-        { $unwind: '$card' },
-        { $lookup: { from: deckModel.collection.name, localField: 'card.deckId', foreignField: '_id', as: 'deck' } },
-        { $unwind: '$deck' },
-        { $match: { 'deck.ownerId': ownerId } },
-        { $group: { _id: '$status', count: { $sum: 1 } } }
+      // Tổng thẻ và tiến độ dùng cùng tập thẻ trong thư viện hiện tại.
+      deckModel.aggregate([
+        { $match: { ownerId } },
+        { $lookup: { from: flashcardModel.collection.name, localField: '_id', foreignField: 'deckId', as: 'cards' } },
+        { $unwind: '$cards' },
+        {
+          $lookup: {
+            from: cardProgressModel.collection.name,
+            localField: 'cards._id',
+            foreignField: 'flashcardId',
+            pipeline: [{ $match: { userId: ownerId } }, { $project: { _id: 0, status: 1 } }],
+            as: 'progress'
+          }
+        },
+        { $group: { _id: { $ifNull: [{ $first: '$progress.status' }, 'new'] }, count: { $sum: 1 } } }
       ]),
 
       // Điểm trung bình và số lượt quiz đã nộp.
@@ -82,10 +93,11 @@ const getOverview = async (userId) => {
         .limit(5)
         .populate('deckId', 'title'),
       getStudyQueue(ownerId)
-    ])
+    ]
+  )
 
   // Aggregation trả mảng rỗng khi chưa có dữ liệu.
-  const totalCards = cardAgg[0]?.totalCards || 0
+  const totalCards = progressAgg.reduce((total, row) => total + row.count, 0)
 
   const progressByStatus = { new: 0, learning: 0, remembered: 0 }
   for (const row of progressAgg) {

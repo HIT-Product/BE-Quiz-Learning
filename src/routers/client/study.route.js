@@ -17,7 +17,7 @@ studyRouter.post('/claim', authMiddleware, catchAsync(async (req, res) => {
 studyRouter.put('/cards/:cardId/star', authMiddleware, validateMiddleware(studyValidation.star), studyController.setStar)
 studyRouter.use(peekStudyActor)
 
-studyRouter.get('/', studyController.startSession)
+studyRouter.get('/', validateMiddleware(studyValidation.start), studyController.startSession)
 studyRouter.get('/deck', studyController.getStudyDeck)
 studyRouter.post('/cards/:cardId/review', validateMiddleware(studyValidation.review), studyController.reviewCard)
 

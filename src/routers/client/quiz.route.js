@@ -11,7 +11,7 @@ quizRouter.use(studyActor)
 
 quizRouter.post('/', validateMiddleware(quizValidation.generate), quizController.generate)
 quizRouter.post('/submit', validateMiddleware(quizValidation.submit), quizController.submit)
-quizRouter.get('/attempts/:attemptId', quizController.getResult)
-quizRouter.get('/attempts/:attemptId/open', quizController.getOpenAttempt)
+quizRouter.get('/attempts/:attemptId', validateMiddleware(quizValidation.result), quizController.getResult)
+quizRouter.get('/attempts/:attemptId/open', validateMiddleware(quizValidation.result), quizController.getOpenAttempt)
 
 export default quizRouter
