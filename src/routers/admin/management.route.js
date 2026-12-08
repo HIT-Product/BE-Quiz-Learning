@@ -4,7 +4,7 @@ import { DECK_VISIBILITY, USER_ROLE } from '../../constants/index.js'
 import { deckModel, sessionModel, userModel } from '../../models/index.js'
 import reportModel from '../../models/report.model.js'
 import { adminMiddleware, authMiddleware, validateMiddleware } from '../../middlewares/index.js'
-import { createPremiumCode, premiumStatus, updatePremium } from '../../services/client/premium.service.js'
+import { createPremiumCode, MAX_OCR_IMAGES, premiumStatus, updatePremium } from '../../services/client/premium.service.js'
 import { disconnectAccount } from '../../sockets/index.js'
 import { ApiError, catchAsync, response } from '../../utils/index.js'
 
@@ -37,7 +37,7 @@ router.get('/users', validateMiddleware({ query: Joi.object({
     ? { _id: q }
     : { $or: ['email', 'username', 'displayName'].map((field) => ({ [field]: { $regex: escapeRegex(q), $options: 'i' } })) }
   const data = await list(userModel, filter,
-    'email username displayName role bannedAt premiumUntil premiumDailyLimit premiumCardLimit aiUsage', currentPage)
+    'email username displayName role bannedAt premiumUntil premiumDailyLimit premiumCardLimit premiumImageLimit aiUsage', currentPage)
   data.items = data.items.map(({ aiUsage, ...user }) => ({ ...user, plan: premiumStatus({ ...user, aiUsage }) }))
   send(res, data)
 }))
@@ -61,12 +61,15 @@ router.patch('/users/:id/premium', validateMiddleware({
   body: Joi.object({
     durationDays: days,
     dailyLimit: Joi.number().integer().min(10).max(100).allow(null),
-    cardLimit: Joi.number().integer().min(50).max(100).allow(null)
-  }).or('durationDays', 'dailyLimit', 'cardLimit')
+    cardLimit: Joi.number().integer().min(50).max(100).allow(null),
+    imageLimit: Joi.number().integer().min(1).max(MAX_OCR_IMAGES).allow(null)
+  }).or('durationDays', 'dailyLimit', 'cardLimit', 'imageLimit')
 }), catchAsync(async (req, res) => send(res, await updatePremium(req.params.id, req.body))))
 
 router.post('/premium-codes', validateMiddleware({ body: Joi.object({
-  durationDays: days.required(), validDays: days.required()
+  durationDays: days.required(),
+  validDays: days.required(),
+  maxUses: Joi.number().integer().min(1).max(1000).default(1)
 }) }), catchAsync(async (req, res) => send(res, await createPremiumCode(req.user._id, req.body))))
 
 router.get('/decks', validateMiddleware({ query: Joi.object({

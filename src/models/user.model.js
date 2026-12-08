@@ -60,6 +60,7 @@ const userSchema = new mongoose.Schema(
     premiumUntil: Date,
     premiumDailyLimit: Number,
     premiumCardLimit: Number,
+    premiumImageLimit: Number,
     redeemedPremiumCodes: {
       type: [mongoose.Schema.Types.ObjectId],
       default: undefined,

@@ -16,7 +16,6 @@ const maxExample = 500
 const maxCardsPerRequest = 50
 const draftGenerationTimeoutMs = 95000
 const maxTopUpCards = 5
-export const MAX_OCR_IMAGES = 25
 
 export async function ownedDeck(deckId, ownerId) {
   const deck = mongoose.isValidObjectId(deckId) && await deckModel.findOne({ _id: deckId, ownerId })
@@ -42,11 +41,15 @@ export async function saveDocument(deckId, ownerId, document) {
   return { documentId: file.id, ...document }
 }
 
-export async function groupImageDocuments(deckId, ownerId, documentIds) {
+function enforceImageLimit(count, limit) {
+  if (count > limit) throw new ApiError(400, `Gói hiện tại cho phép tối đa ${limit} ảnh mỗi lượt.`)
+}
+
+export async function groupImageDocuments(deckId, ownerId, documentIds, imageLimit) {
   await ownedDeck(deckId, ownerId)
-  if (documentIds.length < 2 || documentIds.length > MAX_OCR_IMAGES ||
-    new Set(documentIds).size !== documentIds.length) {
-    throw new ApiError(400, 'Chọn từ 2 đến 25 ảnh đã nhận dạng để gộp.')
+  enforceImageLimit(documentIds.length, imageLimit)
+  if (documentIds.length < 2 || new Set(documentIds).size !== documentIds.length) {
+    throw new ApiError(400, 'Chọn ít nhất 2 ảnh khác nhau để gộp.')
   }
   const drafts = await draftModel.find({
     _id: { $in: documentIds }, deckId, ownerId, kind: 'document',
@@ -58,7 +61,7 @@ export async function groupImageDocuments(deckId, ownerId, documentIds) {
     const { name, units: [unit] } = byId.get(id)
     return { label: `Ảnh ${index + 1} · ${name}`, name, text: unit.text }
   })
-  return saveDocument(deckId, ownerId, { name: `${units.length} ảnh đã nhận dạng`, units })
+  return saveDocument(deckId, ownerId, { name: `${units.length} ảnh đã nhận dạng`, units, imageCount: units.length })
 }
 
 function splitSections(units) {
@@ -154,13 +157,16 @@ export async function getDraft(deckId, ownerId, draftId) {
   return { ...review, submission }
 }
 
-export async function createDraft(deckId, ownerId, input) {
+export async function createDraft(deckId, ownerId, input, imageLimit) {
   await ownedDeck(deckId, ownerId)
   const { mode, type, content, count, level, withExample, documentId, indices } = input
   let units = []
   if (mode === 'notes') units = [{ text: content }]
   if (mode === 'document') {
     const { payload } = await findDraft(deckId, ownerId, documentId, 'document')
+    const legacyGroup = payload.units.every(({ label }) => /^Ảnh \d+ · /.test(label ?? ''))
+    const imageCount = payload.imageCount ?? (legacyGroup ? payload.units.length : 0)
+    enforceImageLimit(imageCount, imageLimit)
     if (indices.some((index) => !payload.units[index])) throw new ApiError(400, 'Phạm vi tài liệu không hợp lệ.')
     units = [...indices].sort((a, b) => a - b).map((index) => {
       const unit = payload.units[index]

@@ -5,10 +5,10 @@ import multer from 'multer'
 import { rateLimitMiddleware, validateMiddleware } from '../../middlewares/index.js'
 import { ApiError, catchAsync, response } from '../../utils/index.js'
 import { aiAvailable } from '../../services/client/flashcardAi.provider.js'
-import { getPremiumStatus, useFlashcardAi } from '../../services/client/premium.service.js'
+import { getPremiumStatus, MAX_OCR_IMAGES, useFlashcardAi } from '../../services/client/premium.service.js'
 import { availableDirections, findTranslations, warmDictionary } from '../../services/client/flashcardDictionary.service.js'
 import { extractDocument } from '../../services/client/flashcardDocuments.service.js'
-import { commitDraft, createDraft, getDraft, groupImageDocuments, MAX_OCR_IMAGES, ownedDeck, regenerate, saveDocument } from '../../services/client/flashcardAi.service.js'
+import { commitDraft, createDraft, getDraft, groupImageDocuments, ownedDeck, regenerate, saveDocument } from '../../services/client/flashcardAi.service.js'
 
 const router = Router({ mergeParams: true })
 const maxDraftCards = 100
@@ -62,7 +62,8 @@ router.post('/ai-documents/group', requireAi, aiLimit, validateMiddleware({ body
   documentIds: Joi.array().items(objectId.lowercase()).min(2).max(MAX_OCR_IMAGES).unique().required()
 }) }), catchAsync(async (req, res) => {
   if (!documentsAvailable()) throw new ApiError(503, 'Tạo thẻ từ tài liệu hiện chưa khả dụng.')
-  send(res, await groupImageDocuments(req.params.deckId, req.user._id, req.body.documentIds))
+  const { imageLimit } = await getPremiumStatus(req.user._id)
+  send(res, await groupImageDocuments(req.params.deckId, req.user._id, req.body.documentIds, imageLimit))
 }))
 
 router.post('/ai-drafts', requireAi, aiLimit, validateMiddleware({ body: Joi.object({
@@ -86,7 +87,7 @@ router.post('/ai-drafts', requireAi, aiLimit, validateMiddleware({ body: Joi.obj
     throw new ApiError(503, 'Tạo thẻ từ tài liệu hiện chưa khả dụng.')
   }
   send(res, await useFlashcardAi(req.user._id, req.body.count,
-    () => createDraft(req.params.deckId, req.user._id, req.body)))
+    ({ imageLimit }) => createDraft(req.params.deckId, req.user._id, req.body, imageLimit)))
 }))
 
 router.get('/ai-drafts/:draftId', validateMiddleware({ params: draftParams }), catchAsync(async (req, res) => {
