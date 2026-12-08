@@ -56,6 +56,19 @@ const userSchema = new mongoose.Schema(
       enum: Object.values(FRIEND_REQUEST_POLICY),
       default: FRIEND_REQUEST_POLICY.EVERYONE
     },
+    bannedAt: Date,
+    premiumUntil: Date,
+    premiumDailyLimit: Number,
+    premiumCardLimit: Number,
+    redeemedPremiumCodes: {
+      type: [mongoose.Schema.Types.ObjectId],
+      default: undefined,
+      select: false
+    },
+    aiUsage: {
+      day: String,
+      count: Number
+    },
     role: {
       type: String,
       enum: Object.values(USER_ROLE),

@@ -44,7 +44,8 @@ export function requestCards(instructions, input, decode, fetchCards = fetch) {
 }
 
 export async function requestStructured(instructions, input, decode, {
-  fetchResult = fetch, imageUrl, learningPath = false, errorMessage = 'AI chưa trả về thẻ hợp lệ. Bạn có thể thử lại sau.'
+  fetchResult = fetch, imageUrl, learningPath = false, signal,
+  errorMessage = 'AI chưa trả về thẻ hợp lệ. Bạn có thể thử lại sau.'
 } = {}) {
   const { enabled, url, key, models } = getConfig()
   if (!enabled) throw new ApiError(503, 'Tạo thẻ bằng AI hiện chưa khả dụng.')
@@ -58,16 +59,18 @@ export async function requestStructured(instructions, input, decode, {
   const attempts = retryMuse ? [routes[0], routes[0]] : routes
   for (const [index, model] of attempts.entries()) {
     if (index && retryMuse) await delay(lastOutcome === 'invalid_response' ? 1000 : 7000)
+    if (signal?.aborted) break
     const timeoutMs = (learningPath || imageUrl) && isMuse(model) ? 90000
       : learningPath || imageUrl || input.count > 20 ? 45000 : 20000
     await enforceDailyBudget()
     const started = Date.now()
     let outcome = 'transport'
     try {
+      const timeout = AbortSignal.timeout(timeoutMs)
       const result = await fetchResult(url, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         redirect: 'error',
         body: JSON.stringify({
           model,

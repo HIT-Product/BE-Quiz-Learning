@@ -56,9 +56,11 @@ const update = async (deckId, ownerId, payload) => {
   if (payload.folderId !== undefined) {
     await assertOwnedFolder(payload.folderId, ownerId)
   }
-  Object.assign(deck, payload)
-  await deck.save()
-  return deck
+  const filter = { _id: deck._id, ownerId }
+  if (payload.visibility === DECK_VISIBILITY.PUBLIC) filter.moderationHidden = { $ne: true }
+  const updated = await deckModel.findOneAndUpdate(filter, { $set: payload }, { new: true, runValidators: true })
+  if (!updated) throw new ApiError(StatusCodes.CONFLICT, 'Bộ thẻ không thể công khai hoặc đã bị xóa.')
+  return updated
 }
 
 // Xoá deck

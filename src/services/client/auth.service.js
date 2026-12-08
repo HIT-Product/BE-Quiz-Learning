@@ -12,6 +12,7 @@ import { userModel, sessionModel, passwordResetModel, pendingRegistrationModel }
 // Tạo token và phiên đăng nhập
 
 const issueTokens = async (user) => {
+  assertCanSignIn(user)
   const session = new sessionModel({ userId: user._id })
 
   const accessToken = jwtUtils.generateAccessToken(user, session._id)
@@ -23,6 +24,10 @@ const issueTokens = async (user) => {
   await session.save()
 
   return { accessToken, refreshToken }
+}
+
+function assertCanSignIn(user) {
+  if (user.bannedAt) throw new ApiError(StatusCodes.FORBIDDEN, 'Tài khoản đã bị cấm.')
 }
 
 // Đăng nhập
@@ -68,6 +73,7 @@ const refreshToken = async (token) => {
   if (!user) {
     throw new ApiError(StatusCodes.UNAUTHORIZED, 'Người dùng không tồn tại.')
   }
+  assertCanSignIn(user)
 
   const newRefreshToken = jwtUtils.generateRefreshToken(user, payload.sessionId)
   const { exp } = jwtUtils.decodeToken(newRefreshToken)

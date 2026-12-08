@@ -5,12 +5,13 @@ import multer from 'multer'
 import { rateLimitMiddleware, validateMiddleware } from '../../middlewares/index.js'
 import { ApiError, catchAsync, response } from '../../utils/index.js'
 import { aiAvailable } from '../../services/client/flashcardAi.provider.js'
+import { getPremiumStatus, useFlashcardAi } from '../../services/client/premium.service.js'
 import { availableDirections, findTranslations, warmDictionary } from '../../services/client/flashcardDictionary.service.js'
 import { extractDocument } from '../../services/client/flashcardDocuments.service.js'
 import { commitDraft, createDraft, getDraft, groupImageDocuments, MAX_OCR_IMAGES, ownedDeck, regenerate, saveDocument } from '../../services/client/flashcardAi.service.js'
 
 const router = Router({ mergeParams: true })
-const maxDraftCards = 50
+const maxDraftCards = 100
 const objectId = Joi.string().hex().length(24).required()
 const draftParams = Joi.object({ deckId: objectId, draftId: objectId })
 const cardFields = {
@@ -26,9 +27,11 @@ const documentLimit = rateLimitMiddleware({ keyPrefix: 'flashcard-ai-image-uploa
 const send = (res, data) => res.json(response(200, 'Thành công.', data))
 
 router.get('/ai-capabilities', catchAsync(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
   await ownedDeck(req.params.deckId, req.user._id)
   warmDictionary()
-  send(res, { ai: aiAvailable(), dictionary: availableDirections(), documents: documentsAvailable() })
+  send(res, { ai: aiAvailable(), dictionary: availableDirections(), documents: documentsAvailable(),
+    limits: await getPremiumStatus(req.user._id) })
 }))
 
 router.get('/dictionary', validateMiddleware({ query: Joi.object({
@@ -82,7 +85,8 @@ router.post('/ai-drafts', requireAi, aiLimit, validateMiddleware({ body: Joi.obj
   if (req.body.mode === 'document' && !documentsAvailable()) {
     throw new ApiError(503, 'Tạo thẻ từ tài liệu hiện chưa khả dụng.')
   }
-  send(res, await createDraft(req.params.deckId, req.user._id, req.body))
+  send(res, await useFlashcardAi(req.user._id, req.body.count,
+    () => createDraft(req.params.deckId, req.user._id, req.body)))
 }))
 
 router.get('/ai-drafts/:draftId', validateMiddleware({ params: draftParams }), catchAsync(async (req, res) => {
@@ -93,7 +97,8 @@ router.get('/ai-drafts/:draftId', validateMiddleware({ params: draftParams }), c
 router.post('/ai-drafts/:draftId/regenerate', requireAi, aiLimit, validateMiddleware({
   params: draftParams, body: Joi.object(cardFields)
 }), catchAsync(async (req, res) => {
-  send(res, await regenerate(req.params.deckId, req.user._id, req.params.draftId, req.body))
+  send(res, await useFlashcardAi(req.user._id, 1,
+    () => regenerate(req.params.deckId, req.user._id, req.params.draftId, req.body)))
 }))
 
 router.post('/ai-drafts/:draftId/commit', validateMiddleware({

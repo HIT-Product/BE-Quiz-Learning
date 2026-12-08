@@ -69,4 +69,11 @@ const emitDirectMessage = async (recipientId, message) => {
     .emit(SOCIAL_SOCKET_EVENT.DM_NEW, message)
 }
 
-export { initSocket, getIO, emitDirectMessage }
+function disconnectAccount(userId) {
+  if (!io) return
+  for (const namespace of ['/study-rooms', '/social']) {
+    io.of(namespace).in(`account:${userId}`).disconnectSockets(true)
+  }
+}
+
+export { initSocket, getIO, emitDirectMessage, disconnectAccount }
