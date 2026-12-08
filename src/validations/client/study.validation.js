@@ -20,7 +20,8 @@ const review = {
     cardId: objectId.required()
   }),
   body: Joi.object({
-    remembered: Joi.boolean().required()
+    remembered: Joi.boolean().required(),
+    lastReviewedAt: Joi.date().iso().allow(null)
   })
 }
 

@@ -118,7 +118,7 @@ const copy = async (sourceDeckId, userId) => {
   return newDeck
 }
 
-const publicListFields = { title: 1, description: 1, cardCount: 1, copyCount: 1, updatedAt: 1 }
+const publicListFields = { title: 1, description: 1, cardCount: 1, copyCount: 1, updatedAt: 1, ownerId: 1 }
 
 const listPublic = async ({ q, sort, page, limit } = {}) => {
   // Tự coerce + default vì middleware không ghi lại req.query, query params là string
@@ -137,10 +137,12 @@ const listPublic = async ({ q, sort, page, limit } = {}) => {
   }
   if (sort === 'popular') order = { copyCount: -1, ...order }
 
-  const [data, total] = await Promise.all([
-    deckModel.find(filter, projection).sort(order).skip(skip).limit(limitNum),
+  const [decks, total] = await Promise.all([
+    deckModel.find(filter, projection).sort(order).skip(skip).limit(limitNum)
+      .populate('ownerId', 'displayName -_id').lean(),
     deckModel.countDocuments(filter)
   ])
+  const data = decks.map(({ ownerId: owner, ...deck }) => ({ ...deck, owner }))
   return { data, total, page: pageNum, limit: limitNum }
 }
 

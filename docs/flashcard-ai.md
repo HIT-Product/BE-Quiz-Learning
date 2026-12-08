@@ -24,4 +24,6 @@ Tra cứu ưu tiên các cụm khớp nguyên văn. Có thể tra tiếng Việt
 
 ## Tài liệu và bản nháp
 
-Bật `FLASHCARD_AI_DOCUMENTS_ENABLED` riêng cho đợt tài liệu. Liên kết có `draftId` cho phép chủ bộ thẻ mở lại bản nháp. Chỉnh sửa đang duyệt được giữ trong phiên của tab. Bản nháp thẻ hết hạn sau 24 giờ và bản văn bản trích xuất hết hạn sau một giờ. Redis dùng cho giới hạn lượt và khóa lưu theo deck. Tệp tải lên được xử lý trong bộ nhớ. PDF scan cần OCR.
+Tải tài liệu khả dụng khi AI hoạt động. Đặt `FLASHCARD_AI_DOCUMENTS_ENABLED=false` để tắt. Mỗi lượt có thể chọn một tệp TXT UTF-8, DOCX hoặc PDF, hoặc tối đa 25 ảnh JPG, PNG và WebP. Mỗi tệp tối đa 10 MB. Hệ thống đọc từng ảnh theo thứ tự và báo rõ ảnh nào đọc lỗi. Với ảnh và PDF scan, người học đồng ý trước khi gửi ảnh qua dịch vụ AI. Có thể đặt `FLASHCARD_AI_VISION_MODEL` nếu model sinh văn bản không đọc được ảnh. Mỗi lượt xử lý tối đa 5 trang PDF cần nhận dạng chữ. Các trang có lớp văn bản được trích xuất trực tiếp.
+
+Liên kết có `draftId` cho phép chủ bộ thẻ mở lại bản nháp. Chỉnh sửa đang duyệt được giữ trong phiên của tab. Bản nháp thẻ hết hạn sau 24 giờ và bản văn bản trích xuất hết hạn sau một giờ. Redis dùng cho giới hạn lượt và khóa lưu theo deck. Tệp tải lên được xử lý trong bộ nhớ.

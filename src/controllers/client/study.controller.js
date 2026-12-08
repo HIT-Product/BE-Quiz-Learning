@@ -15,7 +15,8 @@ const reviewCard = catchAsync(async (req, res) => {
     req.params.deckId,
     req.params.cardId,
     req.user._id,
-    req.body.remembered
+    req.body.remembered,
+    req.body.lastReviewedAt
   )
   res.status(StatusCodes.OK).json(response(StatusCodes.OK, 'Cập nhật tiến độ thành công.', progress))
 })

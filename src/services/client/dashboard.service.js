@@ -10,6 +10,7 @@ import {
   studyActivityModel
 } from '../../models/index.js'
 import { calculateStudyStreak, shiftDateKey, toDateKey } from './studyActivity.service.js'
+import { getReviewOverview } from './reviewQueue.service.js'
 
 const getStudyQueue = async (userId) => {
   const cutoff = new Date(shiftDateKey(toDateKey(), 1) + 'T00:00:00+07:00')
@@ -52,7 +53,7 @@ const getOverview = async (userId) => {
   const ownerId = new mongoose.Types.ObjectId(userId)
 
   // Các truy vấn không phụ thuộc nhau nên được chạy song song.
-  const [totalDecks, totalFolders, progressAgg, quizAgg, activityDays, recentDecks, recentAttempts, studyQueue] = await Promise.all(
+  const [totalDecks, totalFolders, progressAgg, quizAgg, activityDays, recentDecks, recentAttempts, studyQueue, spacedReview] = await Promise.all(
     [
       deckModel.countDocuments({ ownerId }),
       folderModel.countDocuments({ ownerId }),
@@ -92,7 +93,8 @@ const getOverview = async (userId) => {
         .sort({ submittedAt: -1 })
         .limit(5)
         .populate('deckId', 'title'),
-      getStudyQueue(ownerId)
+      getStudyQueue(ownerId),
+      getReviewOverview(ownerId)
     ]
   )
 
@@ -127,6 +129,7 @@ const getOverview = async (userId) => {
     },
     studyStreak,
     studyQueue,
+    spacedReview,
     progressByStatus,
     recentDecks,
     recentAttempts

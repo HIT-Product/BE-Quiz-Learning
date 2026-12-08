@@ -35,7 +35,12 @@ const cardProgressSchema = new mongoose.Schema(
     },
     starred: { type: Boolean, default: false },
     correctStreak: { type: Number, default: 0 },
-    nextReviewAt: { type: Date, default: null }
+    nextReviewAt: { type: Date, default: null },
+    pendingReviewActivity: {
+      type: [new mongoose.Schema({ expectedReview: Date, reviewedAt: Date }, { _id: false })],
+      default: undefined,
+      select: false
+    }
   },
   {
     timestamps: false

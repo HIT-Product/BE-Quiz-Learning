@@ -8,7 +8,8 @@ export async function recordCardReview(
   remembered,
   reviewedAt = new Date(),
   status = remembered ? LEARNING_STATUS.REMEMBERED : LEARNING_STATUS.LEARNING,
-  quizAttemptId
+  quizAttemptId,
+  expectedReview
 ) {
   const guest = guestStudy.getStore()
   const nextStreak = remembered ? { $add: [{ $ifNull: ['$correctStreak', 0] }, 1] } : 0
@@ -35,12 +36,25 @@ export async function recordCardReview(
         nextReviewAt: { $cond: [updateSchedule, dueDate, '$nextReviewAt'] },
         correctStreak: { $cond: [updateSchedule, nextStreak, '$correctStreak'] },
         lastReviewedAt: { $cond: [updateSchedule, reviewedAt, '$lastReviewedAt'] },
+        ...(expectedReview !== undefined && {
+          pendingReviewActivity: { $concatArrays: [
+            { $ifNull: ['$pendingReviewActivity', []] },
+            [{ expectedReview, reviewedAt }]
+          ] }
+        }),
         ...(quizAttemptId && { appliedQuizAttempts: { $setUnion: [applied, [quizAttemptId]] } }),
         ...(guest && { guestExpiresAt: guest.expiresAt })
       }
     }
   ]
   const options = { returnDocument: 'after', updatePipeline: true, setDefaultsOnInsert: false }
+  if (expectedReview !== undefined) {
+    return cardProgressModel.findOneAndUpdate({
+      ...filter, lastReviewedAt: expectedReview,
+      $expr: newer,
+      status: { $in: [LEARNING_STATUS.LEARNING, LEARNING_STATUS.REMEMBERED] }
+    }, pipeline, options)
+  }
   try {
     return await cardProgressModel.findOneAndUpdate(filter, pipeline, { ...options, upsert: true })
   } catch (error) {

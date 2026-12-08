@@ -7,7 +7,7 @@ import { ApiError, catchAsync, response } from '../../utils/index.js'
 import { aiAvailable } from '../../services/client/flashcardAi.provider.js'
 import { availableDirections, findTranslations, warmDictionary } from '../../services/client/flashcardDictionary.service.js'
 import { extractDocument } from '../../services/client/flashcardDocuments.service.js'
-import { commitDraft, createDraft, getDraft, ownedDeck, regenerate, saveDocument } from '../../services/client/flashcardAi.service.js'
+import { commitDraft, createDraft, getDraft, groupImageDocuments, MAX_OCR_IMAGES, ownedDeck, regenerate, saveDocument } from '../../services/client/flashcardAi.service.js'
 
 const router = Router({ mergeParams: true })
 const maxDraftCards = 50
@@ -18,10 +18,11 @@ const cardFields = {
   front: Joi.string().trim().max(500).required(),
   back: Joi.string().trim().max(1000).required()
 }
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } }).single('file')
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 16 } }).single('file')
 const requireAi = (_req, _res, next) => next(aiAvailable() ? undefined : new ApiError(503, 'Tạo thẻ bằng AI hiện chưa khả dụng.'))
-const documentsAvailable = () => aiAvailable() && process.env.FLASHCARD_AI_DOCUMENTS_ENABLED === 'true'
+const documentsAvailable = () => aiAvailable() && process.env.FLASHCARD_AI_DOCUMENTS_ENABLED !== 'false'
 const aiLimit = rateLimitMiddleware({ keyPrefix: 'flashcard-ai', max: 10, windowSec: 60 })
+const documentLimit = rateLimitMiddleware({ keyPrefix: 'flashcard-ai-image-upload', max: 30, windowSec: 60 })
 const send = (res, data) => res.json(response(200, 'Thành công.', data))
 
 router.get('/ai-capabilities', catchAsync(async (req, res) => {
@@ -42,7 +43,7 @@ router.get('/dictionary', validateMiddleware({ query: Joi.object({
   send(res, results)
 }))
 
-router.post('/ai-documents', requireAi, aiLimit, catchAsync(async (req, res, next) => {
+router.post('/ai-documents', requireAi, documentLimit, catchAsync(async (req, res, next) => {
   if (!documentsAvailable()) throw new ApiError(503, 'Tạo thẻ từ tài liệu hiện chưa khả dụng.')
   await ownedDeck(req.params.deckId, req.user._id)
   upload(req, res, (error) => {
@@ -50,8 +51,15 @@ router.post('/ai-documents', requireAi, aiLimit, catchAsync(async (req, res, nex
     else next()
   })
 }), catchAsync(async (req, res) => {
-  const document = await extractDocument(req.file)
+  const document = await extractDocument(req.file, { ocrConsent: req.body?.ocrConsent === 'true' })
   send(res, await saveDocument(req.params.deckId, req.user._id, document))
+}))
+
+router.post('/ai-documents/group', requireAi, aiLimit, validateMiddleware({ body: Joi.object({
+  documentIds: Joi.array().items(objectId.lowercase()).min(2).max(MAX_OCR_IMAGES).unique().required()
+}) }), catchAsync(async (req, res) => {
+  if (!documentsAvailable()) throw new ApiError(503, 'Tạo thẻ từ tài liệu hiện chưa khả dụng.')
+  send(res, await groupImageDocuments(req.params.deckId, req.user._id, req.body.documentIds))
 }))
 
 router.post('/ai-drafts', requireAi, aiLimit, validateMiddleware({ body: Joi.object({

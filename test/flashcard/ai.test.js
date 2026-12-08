@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 process.env.LOG_TO_FILE = 'false'
-const { requestCards } = await import('../../src/services/client/flashcardAi.provider.js')
+const { learningPathConcurrency, requestCards, requestStructured } = await import('../../src/services/client/flashcardAi.provider.js')
 const { commitDraft, decodeCards, getDraft } = await import('../../src/services/client/flashcardAi.service.js')
 const { redisClient } = await import('../../src/configs/redis.config.js')
 const { deckModel, flashcardModel } = await import('../../src/models/index.js')
@@ -218,5 +218,61 @@ test('falls back on a timeout including a timeout while reading the response bod
     assert.deepEqual(calls, ['free/primary'])
   } finally {
     process.env.FLASHCARD_AI_ENABLED = 'false'
+  }
+})
+
+test('retries a timed out Muse path request once and accepts a fenced JSON response', async (t) => {
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    assert.equal(ms, 90000)
+    return new AbortController().signal
+  })
+  Object.assign(process.env, {
+    FLASHCARD_AI_ENABLED: 'true',
+    FLASHCARD_AI_URL: 'https://muse.example/v1/chat/completions',
+    FLASHCARD_AI_KEY: 'test-key',
+    FLASHCARD_AI_MODELS: 'muse-spark-1.3'
+  })
+  try {
+    assert.equal(learningPathConcurrency(), 1)
+    const used = []
+    const result = await requestStructured('Make a path', {}, (body) => body, {
+      learningPath: true,
+      fetchResult: async (_url, init) => {
+        used.push(JSON.parse(init.body).model)
+        if (used.length === 1) throw new DOMException('Timed out', 'TimeoutError')
+        const content = '```json\n{"title":"Test"}\n```'
+        return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) }
+      }
+    })
+    assert.deepEqual(used, ['muse-spark-1.3', 'muse-spark-1.3'])
+    assert.deepEqual(result, { title: 'Test' })
+  } finally {
+    process.env.FLASHCARD_AI_ENABLED = 'false'
+  }
+})
+
+test('allows 90 seconds for Muse OCR and reports an image-specific timeout', async (t) => {
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    assert.equal(ms, 90000)
+    return new AbortController().signal
+  })
+  Object.assign(process.env, {
+    FLASHCARD_AI_ENABLED: 'true',
+    FLASHCARD_AI_URL: 'https://muse.example/v1/chat/completions',
+    FLASHCARD_AI_KEY: 'test-key',
+    FLASHCARD_AI_MODELS: 'muse-spark-1.3',
+    FLASHCARD_AI_VISION_MODEL: 'muse-spark-1.3'
+  })
+  try {
+    await assert.rejects(requestStructured('Read an image', {}, (body) => body, {
+      imageUrl: 'data:image/png;base64,eA==',
+      fetchResult: async () => { throw new DOMException('Timed out', 'TimeoutError') }
+    }), {
+      statusCode: 503,
+      message: 'Kết nối tới dịch vụ đọc ảnh bị gián đoạn. Hãy thử lại ảnh này.'
+    })
+  } finally {
+    process.env.FLASHCARD_AI_ENABLED = 'false'
+    delete process.env.FLASHCARD_AI_VISION_MODEL
   }
 })

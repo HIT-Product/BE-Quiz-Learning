@@ -13,6 +13,8 @@ import './configs/google.config.js'
 import { initSocket } from './sockets/index.js'
 import { emailQueue, pomodoroQueue, roomMaintenanceQueue } from './queues/index.js'
 import { createPomodoroWorker } from './workers/pomodoro.worker.js'
+import { startLearningPathWorker } from './queues/learningPath.queue.js'
+import { aiAvailable } from './services/client/flashcardAi.provider.js'
 import { APP_LIMITS, APP_PATH, APP_TRUST_PROXY, APP_VIEW, ROOM_MAINTENANCE_SCHEDULER_ID } from './constants/index.js'
 import router from './routers/index.js'
 import { logger, response } from './utils/index.js'
@@ -99,6 +101,7 @@ app.all(/(.*)/, (req, res) => {
 app.use(errorMiddleware.errorConverter)
 app.use(errorMiddleware.errorHandler)
 
+let closeLearningPathWorker
 const startServer = async () => {
   await connectDB()
 
@@ -108,6 +111,7 @@ const startServer = async () => {
   io = initSocket(httpServer)
   const nsp = io.of('/study-rooms')
   pomodoroWorker = createPomodoroWorker(nsp)
+  if (aiAvailable()) closeLearningPathWorker = await startLearningPathWorker()
 
   await new Promise((resolve, reject) => {
     httpServer.once('error', reject)
@@ -158,6 +162,7 @@ const shutdown = async (signal, exitCode = 0) => {
 
     const resources = [emailQueue.close(), pomodoroQueue.close(), roomMaintenanceQueue.close()]
     if (pomodoroWorker) resources.push(pomodoroWorker.close())
+    if (closeLearningPathWorker) resources.push(closeLearningPathWorker())
 
     const results = await withTimeout(Promise.allSettled(resources), APP_LIMITS.SHUTDOWN_TIMEOUT_MS)
     const failed = results.find((result) => result.status === 'rejected')

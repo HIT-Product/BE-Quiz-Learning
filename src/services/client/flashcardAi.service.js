@@ -13,6 +13,7 @@ const expiresAfter = (hours) => new Date(Date.now() + hours * 3600000)
 const maxFront = 500
 const maxBack = 1000
 const maxExample = 500
+export const MAX_OCR_IMAGES = 25
 
 export async function ownedDeck(deckId, ownerId) {
   const deck = mongoose.isValidObjectId(deckId) && await deckModel.findOne({ _id: deckId, ownerId })
@@ -36,6 +37,25 @@ export async function saveDocument(deckId, ownerId, document) {
   await ownedDeck(deckId, ownerId)
   const file = await draftModel.create({ deckId, ownerId, kind: 'document', payload: document, expiresAt: expiresAfter(1) })
   return { documentId: file.id, ...document }
+}
+
+export async function groupImageDocuments(deckId, ownerId, documentIds) {
+  await ownedDeck(deckId, ownerId)
+  if (documentIds.length < 2 || documentIds.length > MAX_OCR_IMAGES ||
+    new Set(documentIds).size !== documentIds.length) {
+    throw new ApiError(400, 'Chọn từ 2 đến 25 ảnh đã nhận dạng để gộp.')
+  }
+  const drafts = await draftModel.find({
+    _id: { $in: documentIds }, deckId, ownerId, kind: 'document',
+    expiresAt: { $gt: new Date() }, 'payload.image': true
+  }).lean()
+  if (drafts.length !== documentIds.length) throw new ApiError(404, 'Có ảnh đã hết hạn hoặc không thuộc bộ thẻ này.')
+  const byId = new Map(drafts.map(({ _id, payload }) => [String(_id), payload]))
+  const units = documentIds.map((id, index) => {
+    const { name, units: [unit] } = byId.get(id)
+    return { label: `Ảnh ${index + 1} · ${name}`, name, text: unit.text }
+  })
+  return saveDocument(deckId, ownerId, { name: `${units.length} ảnh đã nhận dạng`, units })
 }
 
 function splitSections(units) {
@@ -110,7 +130,10 @@ export async function createDraft(deckId, ownerId, input) {
   if (mode === 'document') {
     const { payload } = await findDraft(deckId, ownerId, documentId, 'document')
     if (indices.some((index) => !payload.units[index])) throw new ApiError(400, 'Phạm vi tài liệu không hợp lệ.')
-    units = [...indices].sort((a, b) => a - b).map((index) => ({ ...payload.units[index], name: payload.name }))
+    units = [...indices].sort((a, b) => a - b).map((index) => {
+      const unit = payload.units[index]
+      return { ...unit, name: unit.name || payload.name }
+    })
     if (units.reduce((sum, unit) => sum + unit.text.length, 0) > 24000) {
       throw new ApiError(400, 'Phần đã chọn vượt 24.000 ký tự. Hãy thu hẹp phạm vi.')
     }

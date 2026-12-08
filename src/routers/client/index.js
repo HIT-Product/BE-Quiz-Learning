@@ -14,6 +14,8 @@ import friendRouter from './friend.route.js'
 import blockRouter from './block.route.js'
 import conversationRouter from './conversation.route.js'
 import feedRouter from './feed.route.js'
+import learningPathRouter from './learningPath.route.js'
+import reviewQueueRouter from './reviewQueue.route.js'
 
 const clientRouter = Router()
 
@@ -31,5 +33,7 @@ clientRouter.use('/blocks', blockRouter)
 clientRouter.use('/conversations', conversationRouter)
 clientRouter.use('/feed', feedRouter)
 clientRouter.use('/dashboard', dashboardRouter)
+clientRouter.use('/learning-paths', learningPathRouter)
+clientRouter.use('/reviews', reviewQueueRouter)
 
 export default clientRouter

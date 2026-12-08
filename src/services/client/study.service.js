@@ -66,8 +66,9 @@ const startSession = async (deckId, userId, filter = 'all') => {
   } else if (filter === 'due') {
     const endOfToday = new Date(shiftDateKey(toDateKey(), 1) + 'T00:00:00+07:00')
     items = withStatus.filter((card) => {
-      const dueAt = statusMap.get(card._id.toString())?.nextReviewAt
-      return dueAt && dueAt < endOfToday
+      const progress = statusMap.get(card._id.toString())
+      return card.status !== LEARNING_STATUS.NEW &&
+        (progress.nextReviewAt ?? progress.lastReviewedAt ?? new Date(0)) < endOfToday
     })
   } else if (filter === 'in-progress') {
     items = withStatus.filter((card) => card.status === LEARNING_STATUS.LEARNING)
@@ -81,7 +82,7 @@ const startSession = async (deckId, userId, filter = 'all') => {
 }
 
 // Ghi nhận kết quả review thẻ.
-const reviewCard = async (deckId, cardId, userId, remembered) => {
+const reviewCard = async (deckId, cardId, userId, remembered, expectedReview) => {
   await getAccessibleDeck(deckId, userId)
 
   const card = await flashcardModel.findOne({ _id: cardId, deckId })
@@ -90,9 +91,24 @@ const reviewCard = async (deckId, cardId, userId, remembered) => {
   }
 
   const reviewedAt = new Date()
-  const progress = await recordCardReview(userId, cardId, remembered, reviewedAt)
+  const progress = await recordCardReview(userId, cardId, remembered, reviewedAt, undefined, undefined, expectedReview)
 
-  await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.CARD_REVIEW, reviewedAt)
+  if (expectedReview === undefined) {
+    if (progress) await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.CARD_REVIEW, reviewedAt)
+    return progress
+  }
+
+  const filter = { userId, flashcardId: cardId }
+  const receipt = progress
+    ? { reviewedAt }
+    : (await cardProgressModel.findOne(filter).select('+pendingReviewActivity').lean())
+        ?.pendingReviewActivity?.find((item) => item.expectedReview?.getTime() === expectedReview?.getTime())
+  if (receipt) {
+    await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.CARD_REVIEW, receipt.reviewedAt)
+    await cardProgressModel.updateOne(filter, {
+      $pull: { pendingReviewActivity: { expectedReview, reviewedAt: receipt.reviewedAt } }
+    })
+  }
 
   return progress
 }

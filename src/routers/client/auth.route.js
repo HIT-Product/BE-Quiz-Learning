@@ -7,10 +7,12 @@ import { authValidation } from '../../validations/client/index.js'
 import { authController } from '../../controllers/client/index.js'
 import { validateMiddleware, authMiddleware } from '../../middlewares/index.js'
 
+import verifyTurnstile from '../../middlewares/turnstile.middleware.js'
+
 const authRouter = Router()
 
 // Đăng ký bằng OTP: gửi thông tin, xác thực mã rồi mới tạo account
-authRouter.post('/register', validateMiddleware(authValidation.requestRegisterOtp), authController.requestRegisterOtp)
+authRouter.post('/register', validateMiddleware(authValidation.requestRegisterOtp), verifyTurnstile('register'), authController.requestRegisterOtp)
 authRouter.post(
   '/register/verify-otp',
   validateMiddleware(authValidation.verifyRegisterOtp),
@@ -19,9 +21,10 @@ authRouter.post(
 authRouter.post(
   '/register/resend-otp',
   validateMiddleware(authValidation.resendRegisterOtp),
+  verifyTurnstile('register_resend'),
   authController.resendRegisterOtp
 )
-authRouter.post('/login', validateMiddleware(authValidation.login), authController.login)
+authRouter.post('/login', validateMiddleware(authValidation.login), verifyTurnstile('login'), authController.login)
 
 authRouter.post('/refresh-token', authController.refreshToken)
 authRouter.post('/logout', authController.logout)
@@ -33,10 +36,11 @@ authRouter.post(
   validateMiddleware(authValidation.changePassword),
   authController.changePassword
 )
-authRouter.post('/forgot-password', validateMiddleware(authValidation.forgotPassword), authController.forgotPassword)
+authRouter.post('/forgot-password', validateMiddleware(authValidation.forgotPassword), verifyTurnstile('password'), authController.forgotPassword)
 authRouter.post(
   '/forgot-password/resend',
   validateMiddleware(authValidation.resendForgotPasswordOtp),
+  verifyTurnstile('password_resend'),
   authController.resendForgotPasswordOtp
 )
 authRouter.post('/reset-password', validateMiddleware(authValidation.resetPassword), authController.resetPassword)

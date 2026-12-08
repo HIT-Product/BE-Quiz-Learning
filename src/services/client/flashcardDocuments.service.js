@@ -4,11 +4,48 @@ import yauzl from 'yauzl'
 import JSZip from 'jszip'
 
 import ApiError from '../../utils/ApiError.js'
+import { getImageMime, readImageText, requireOcrConsent } from './flashcardOcr.service.js'
 
 const maxUnits = 200
 const maxExtractedChars = 500000
 const maxDocxBytes = 24 * 1024 * 1024
 const maxDocxEntries = 1000
+const maxScanPages = 5
+
+async function readScannedPages(pdf, units, allowed) {
+  const blanks = units.filter((unit) => !unit.text)
+  if (!blanks.length) return []
+  const allBlank = blanks.length === units.length
+  if (allBlank) requireOcrConsent(allowed)
+  if (!allowed) return []
+  if (allBlank && blanks.length > maxScanPages) {
+    throw new ApiError(400, 'PDF scan chỉ xử lý tối đa 5 trang mỗi lượt. Hãy chia tệp thành các phần nhỏ hơn.')
+  }
+  const warnings = []
+  const deferred = blanks.slice(maxScanPages).map(({ page }) => page)
+  if (deferred.length) warnings.push(`Hãy tách trang ${deferred.join(', ')} để nhận dạng chữ ở lượt khác.`)
+  for (const unit of blanks.slice(0, maxScanPages)) {
+    try {
+      const page = await pdf.getPage(unit.page)
+      const original = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: Math.min(3, 1600 / Math.max(original.width, original.height)) })
+      const surface = pdf.canvasFactory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
+      try {
+        await page.render({ canvas: surface.canvas, viewport }).promise
+        unit.text = await readImageText(surface.canvas.toBuffer('image/jpeg'), 'image/jpeg')
+      } finally {
+        pdf.canvasFactory.destroy(surface)
+        page.cleanup()
+      }
+    } catch (error) {
+      if (!units.some(({ text }) => text)) throw error
+      const unprocessed = blanks.filter(({ text }) => !text).map(({ page }) => page)
+      warnings.push(`Chưa nhận dạng được trang ${unprocessed.join(', ')}. Bạn vẫn có thể dùng các trang đã đọc được.`)
+      break
+    }
+  }
+  return warnings
+}
 
 async function readBoundedDocx(buffer) {
   const archive = await new Promise((resolve, reject) => {
@@ -49,13 +86,18 @@ async function readBoundedDocx(buffer) {
   }
 }
 
-export async function extractDocument(file) {
+export async function extractDocument(file, { ocrConsent = false } = {}) {
   if (!file) throw new ApiError(400, 'Hãy chọn một tài liệu.')
   const name = basename(file.originalname)
   const extension = extname(name).toLowerCase()
+  const imageMime = getImageMime(extension, file.buffer)
   let units
+  let warnings = []
   try {
-    if (extension === '.txt' && !file.buffer.includes(0)) {
+    if (imageMime) {
+      requireOcrConsent(ocrConsent)
+      units = [{ label: 'Văn bản nhận dạng từ ảnh', text: await readImageText(file.buffer, imageMime) }]
+    } else if (extension === '.txt' && !file.buffer.includes(0)) {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(file.buffer)
       units = text.split(/\r?\n\s*\r?\n/u).flatMap((paragraph) => paragraph.match(/[\s\S]{1,6000}/gu) ?? [])
         .map((part, index) => ({ label: 'Đoạn ' + (index + 1), text: part.trim() }))
@@ -96,11 +138,12 @@ export async function extractDocument(file) {
           units.push({ label: 'Trang ' + pageNumber, page: pageNumber, text })
           page.cleanup()
         }
+        warnings = await readScannedPages(pdf, units, ocrConsent)
       } finally {
         await task.destroy()
       }
     } else {
-      throw new ApiError(400, 'Chọn file TXT UTF-8, DOCX hoặc PDF có văn bản.')
+      throw new ApiError(400, 'Chọn tệp TXT UTF-8, DOCX, PDF, JPG, PNG hoặc WebP hợp lệ.')
     }
   } catch (error) {
     if (error instanceof ApiError) throw error
@@ -110,6 +153,6 @@ export async function extractDocument(file) {
   if (units.length > maxUnits || units.reduce((sum, unit) => sum + unit.text.length, 0) > maxExtractedChars) {
     throw new ApiError(400, 'Tài liệu vượt giới hạn văn bản. Hãy chia thành các file nhỏ hơn.')
   }
-  if (!units.some((unit) => unit.text.trim())) throw new ApiError(422, 'Tài liệu không có văn bản để tạo thẻ. PDF scan cần OCR.')
-  return { name, units }
+  if (!units.some((unit) => unit.text.trim())) throw new ApiError(422, 'Không tìm thấy văn bản để tạo thẻ. Hãy chọn tệp có chữ rõ hơn.')
+  return { name, units, ...(imageMime && { image: true }), ...(warnings.length && { warnings }) }
 }

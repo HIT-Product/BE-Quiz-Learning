@@ -1,5 +1,6 @@
 import { redisClient } from '../../configs/redis.config.js'
 import { ApiError, logger } from '../../utils/index.js'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const getConfig = () => {
   const { FLASHCARD_AI_ENABLED, FLASHCARD_AI_URL, FLASHCARD_AI_KEY, FLASHCARD_AI_MODELS } = process.env
@@ -13,6 +14,14 @@ const getConfig = () => {
 }
 
 export const aiAvailable = () => getConfig().enabled
+const isMuse = (model) => /^(?:meta\.)?muse(?:-|$)/i.test(model)
+export const learningPathConcurrency = () => getConfig().models.some(isMuse) ? 1 : 2
+
+function parseModelJson(content) {
+  const text = content.trim()
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
+  return JSON.parse(fenced ? fenced[1] : text)
+}
 
 const consumeDailyRequest = `
   local count = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -30,17 +39,32 @@ async function enforceDailyBudget() {
   }
 }
 
-export async function requestCards(instructions, input, decode, fetchCards = fetch) {
+export function requestCards(instructions, input, decode, fetchCards = fetch) {
+  return requestStructured(instructions, input, decode, { fetchResult: fetchCards })
+}
+
+export async function requestStructured(instructions, input, decode, {
+  fetchResult = fetch, imageUrl, learningPath = false, errorMessage = 'AI chưa trả về thẻ hợp lệ. Bạn có thể thử lại sau.'
+} = {}) {
   const { enabled, url, key, models } = getConfig()
   if (!enabled) throw new ApiError(503, 'Tạo thẻ bằng AI hiện chưa khả dụng.')
 
-  const timeoutMs = input.count > 20 ? 45000 : 20000
-  for (const model of models) {
+  const visionModel = process.env.FLASHCARD_AI_VISION_MODEL?.trim()
+  const text = JSON.stringify(input)
+  const content = imageUrl ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: imageUrl } }] : text
+  let lastOutcome
+  const routes = imageUrl && visionModel ? [visionModel] : models
+  const retryMuse = learningPath && !imageUrl && routes.length === 1 && isMuse(routes[0])
+  const attempts = retryMuse ? [routes[0], routes[0]] : routes
+  for (const [index, model] of attempts.entries()) {
+    if (index && retryMuse) await delay(lastOutcome === 'invalid_response' ? 1000 : 7000)
+    const timeoutMs = (learningPath || imageUrl) && isMuse(model) ? 90000
+      : learningPath || imageUrl || input.count > 20 ? 45000 : 20000
     await enforceDailyBudget()
     const started = Date.now()
     let outcome = 'transport'
     try {
-      const result = await fetchCards(url, {
+      const result = await fetchResult(url, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(timeoutMs),
@@ -48,7 +72,7 @@ export async function requestCards(instructions, input, decode, fetchCards = fet
         body: JSON.stringify({
           model,
           stream: false,
-          messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify(input) }],
+          messages: [{ role: 'system', content: instructions }, { role: 'user', content }],
           response_format: { type: 'json_object' }
         })
       })
@@ -59,19 +83,31 @@ export async function requestCards(instructions, input, decode, fetchCards = fet
       }
       outcome = 'invalid_response'
       const body = await result.json()
-      const cards = decode(JSON.parse(body.choices[0].message.content))
-      if (!cards.length) break
-      outcome = 'valid_' + cards.length
-      return cards
+      const choice = body.choices[0]
+      const resultData = decode(learningPath ? parseModelJson(choice.message.content) : JSON.parse(choice.message.content),
+        choice.finish_reason)
+      if (!resultData || (Array.isArray(resultData) && !resultData.length)) {
+        if (learningPath) continue
+        break
+      }
+      outcome = 'valid'
+      return resultData
     } catch (error) {
       if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
         outcome = 'timeout'
-      } else if (outcome === 'invalid_response') {
+      } else if (outcome === 'invalid_response' && !learningPath) {
         break
       }
     } finally {
+      lastOutcome = outcome
       logger.info(`flashcard_ai model=${model} ms=${Date.now() - started} outcome=${outcome}`)
     }
   }
-  throw new ApiError(503, 'AI chưa trả về thẻ hợp lệ. Bạn có thể thử lại sau.')
+  if (learningPath && ['timeout', 'transport'].includes(lastOutcome)) {
+    throw new ApiError(503, 'Kết nối tới dịch vụ AI bị gián đoạn. Hãy gửi lại yêu cầu tạo lộ trình.')
+  }
+  if (imageUrl && ['timeout', 'transport'].includes(lastOutcome)) {
+    throw new ApiError(503, 'Kết nối tới dịch vụ đọc ảnh bị gián đoạn. Hãy thử lại ảnh này.')
+  }
+  throw new ApiError(503, errorMessage)
 }
