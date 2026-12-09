@@ -1159,7 +1159,6 @@
           "Learn"
         ],
         "summary": "Lay phien hoc hien tai",
-        "description": "data.correctStreak la so cau dung lien tiep da luu trong phien.",
         "operationId": "getCurrentLearnSession",
         "responses": {
           "200": {
@@ -1172,7 +1171,6 @@
           "Learn"
         ],
         "summary": "Bat dau phien hoc",
-        "description": "data.correctStreak la so cau dung lien tiep da luu trong phien.",
         "operationId": "startLearnSession",
         "requestBody": {
           "required": false,
@@ -1247,7 +1245,6 @@
           "Learn"
         ],
         "summary": "Tra loi trong phien hoc",
-        "description": "Gui attemptId cua cau hien tai de ngan cham lap. data.correctStreak la chuoi sau khi cham.",
         "operationId": "answerLearnSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/JsonBody"
@@ -1270,7 +1267,7 @@
           "Learn"
         ],
         "summary": "Ghi nhan cau vua cham sai la dung",
-        "description": "Tra ve phien hoc da cap nhat. data.summary la null khi phien chua ket thuc. Khi hoan tat, summary bao gom totalAnswered, totalCorrect, accuracy va thong ke cua ca phien. Gui attemptId cua cau vua cham. data.correctStreak khoi phuc chuoi truoc do va cong mot.",
+        "description": "Tra ve phien hoc da cap nhat. data.summary la null khi phien chua ket thuc. Khi hoan tat, summary bao gom totalAnswered, totalCorrect, accuracy va thong ke cua ca phien.",
         "operationId": "overrideLearnSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/JsonBody"
@@ -1293,7 +1290,6 @@
           "Learn"
         ],
         "summary": "Go lai dap an dung sau khi tra loi sai",
-        "description": "Gui attemptId cua muc retype. data.correctStreak khong tang khi go lai dap an mau.",
         "operationId": "retypeLearnSessionAnswer",
         "requestBody": {
           "required": true,

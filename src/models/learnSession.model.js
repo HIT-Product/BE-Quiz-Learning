@@ -67,7 +67,6 @@ const learnSessionSchema = new mongoose.Schema(
     lastCardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Flashcard', default: null },
     lastGraded: { type: mongoose.Schema.Types.Mixed, default: null }, // Phục vụ override
     stats: {
-      correctStreak: { type: Number, default: 0 },
       totalCorrect: { type: Number, default: 0 },
       totalWrong: { type: Number, default: 0 }
     },
@@ -79,7 +78,7 @@ const learnSessionSchema = new mongoose.Schema(
     startedAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null }
   },
-  { timestamps: true, optimisticConcurrency: true }
+  { timestamps: true }
 )
 
 learnSessionSchema.index({ userId: 1, deckId: 1 })

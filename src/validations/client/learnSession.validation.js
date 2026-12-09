@@ -50,13 +50,10 @@ const current = {
   params: Joi.object({ deckId: objectId.required() })
 }
 
-const attemptId = Joi.string().pattern(/^[a-f0-9]{24}:[0-9]+$/)
-
 const answer = {
   params: Joi.object({ deckId: objectId.required() }),
   body: Joi.object({
     flashcardId: objectId.required(),
-    attemptId,
     selectedAnswer: Joi.string().allow('', null).max(2000),
     known: Joi.boolean(),
     dontKnow: Joi.boolean()
@@ -64,15 +61,13 @@ const answer = {
 }
 
 const override = {
-  params: Joi.object({ deckId: objectId.required() }),
-  body: Joi.object({ attemptId })
+  params: Joi.object({ deckId: objectId.required() })
 }
 
 const retype = {
   params: Joi.object({ deckId: objectId.required() }),
   body: Joi.object({
     flashcardId: objectId.required(),
-    attemptId,
     typedAnswer: Joi.string().max(2000).required()
   })
 }

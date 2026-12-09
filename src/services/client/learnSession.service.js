@@ -174,29 +174,10 @@ const generateQuestion = (session, cs, cardsById, allCards) => {
   }
 }
 
-const questionAttemptId = (session, step = session.step) => [session._id, step].join(':')
-
-const publicQuestion = (session) => {
-  if (!session.current) return null
-  const { correctAnswer, ...safe } = session.current
-  return { ...safe, attemptId: questionAttemptId(session) }
-}
-
-const assertQuestionAttempt = (session, attemptId, step) => {
-  if (attemptId !== undefined && attemptId !== questionAttemptId(session, step)) {
-    throw new ApiError(StatusCodes.CONFLICT, 'Câu hỏi đã thay đổi. Hãy tải lại phiên học.')
-  }
-}
-
-const saveGrade = async (session) => {
-  try {
-    await session.save()
-  } catch (error) {
-    if (error.name === 'VersionError' || error.name === 'DocumentNotFoundError') {
-      throw new ApiError(StatusCodes.CONFLICT, 'Phiên học đã thay đổi. Hãy tải lại phiên học.')
-    }
-    throw error
-  }
+const stripCorrect = (cur) => {
+  if (!cur) return null
+  const { correctAnswer, ...safe } = cur
+  return safe
 }
 
 const blockInfo = (session) => {
@@ -374,18 +355,15 @@ const masteryProgress = (session) => {
   return { mastered, total: session.cards.length }
 }
 
-const presentRetype = (session) => {
-  const { pendingRetype } = session
-  return pendingRetype
+const presentRetype = (pendingRetype) =>
+  pendingRetype
     ? {
-        attemptId: questionAttemptId(session, session.step - 1),
         required: true,
         flashcardId: pendingRetype.flashcardId,
         correctAnswer: pendingRetype.correctAnswer,
         question: pendingRetype.question
       }
     : null
-}
 
 const present = (session, cmap) => ({
   sessionId: session._id,
@@ -394,9 +372,8 @@ const present = (session, cmap) => ({
   status: session.status,
   progress: masteryProgress(session),
   block: blockInfo(session),
-  correctStreak: session.stats.correctStreak,
-  current: publicQuestion(session),
-  retype: presentRetype(session)
+  current: stripCorrect(session.current),
+  retype: presentRetype(session.pendingRetype)
 })
 
 const resumeSession = async (session, cmap) => {
@@ -504,7 +481,6 @@ const answer = async (deckId, userId, payload) => {
   await getAccessibleDeck(deckId, userId)
   const session = await learnSessionModel.findOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (!session) throw new ApiError(StatusCodes.NOT_FOUND, 'Khong co phien hoc dang chay.')
-  assertQuestionAttempt(session, payload.attemptId)
   if (session.pendingRetype) throw new ApiError(StatusCodes.BAD_REQUEST, 'Can go lai dap an dung truoc khi tiep tuc.')
   if (!session.current) throw new ApiError(StatusCodes.BAD_REQUEST, 'Khong co cau hoi dang cho.')
 
@@ -517,19 +493,18 @@ const answer = async (deckId, userId, payload) => {
   const result = grade(session, payload)
 
   const stageBefore = cs.stage
-  const correctStreakBefore = session.stats.correctStreak
-  if (questionType !== QUESTION_TYPE.FLASHCARD) {
-    session.stats.correctStreak = result.isCorrect ? correctStreakBefore + 1 : 0
-  }
   applyOutcome(session, cs, result.outcome)
   session.lastCardId = cs.flashcardId
   session.lastGraded = {
     flashcardId: cs.flashcardId.toString(),
     outcome: result.outcome,
-    stageBefore,
-    correctStreakBefore
+    stageBefore
   }
   session.step++
+
+  if (cs.mastered) await syncProgress(userId, cs.flashcardId, LEARNING_STATUS.REMEMBERED)
+  else if (result.outcome !== LEARN_OUTCOME.CORRECT)
+    await syncProgress(userId, cs.flashcardId, LEARNING_STATUS.LEARNING)
 
   const cmap = await cardsMap(deckId)
 
@@ -562,10 +537,7 @@ const answer = async (deckId, userId, payload) => {
   session.markModified('current')
   session.markModified('pendingRetype')
   session.markModified('lastGraded')
-  await saveGrade(session)
-  if (cs.mastered) await syncProgress(userId, cs.flashcardId, LEARNING_STATUS.REMEMBERED)
-  else if (result.outcome !== LEARN_OUTCOME.CORRECT)
-    await syncProgress(userId, cs.flashcardId, LEARNING_STATUS.LEARNING)
+  await session.save()
   await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.LEARN_SESSION)
 
   const card = cmap.byId.get(cs.flashcardId.toString())
@@ -577,10 +549,9 @@ const answer = async (deckId, userId, payload) => {
     mastered: cs.mastered,
     progress: masteryProgress(session),
     block: blockInfo(session),
-    correctStreak: session.stats.correctStreak,
     retypeRequired,
-    retype: presentRetype(session),
-    next: publicQuestion(session),
+    retype: presentRetype(session.pendingRetype),
+    next: stripCorrect(session.current),
     summary
   }
 }
@@ -590,7 +561,6 @@ const retype = async (deckId, userId, payload) => {
   const session = await learnSessionModel.findOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (!session) throw new ApiError(StatusCodes.NOT_FOUND, 'Khong co phien hoc dang chay.')
 
-  assertQuestionAttempt(session, payload.attemptId, session.step - 1)
   const pending = session.pendingRetype
   if (!pending) throw new ApiError(StatusCodes.BAD_REQUEST, 'Khong co dap an nao dang cho go lai.')
   if (payload.flashcardId !== pending.flashcardId) {
@@ -602,8 +572,7 @@ const retype = async (deckId, userId, payload) => {
     return {
       accepted: false,
       retypeRequired: true,
-      correctStreak: session.stats.correctStreak,
-      retype: presentRetype(session),
+      retype: presentRetype(pending),
       next: null
     }
   }
@@ -618,25 +587,23 @@ const retype = async (deckId, userId, payload) => {
   session.markModified('pendingRetype')
   session.markModified('lastGraded')
   session.markModified('current')
-  await saveGrade(session)
+  await session.save()
 
   return {
-    correctStreak: session.stats.correctStreak,
     accepted: true,
     retypeRequired: false,
     progress: masteryProgress(session),
     block: blockInfo(session),
     retype: null,
-    next: publicQuestion(session)
+    next: stripCorrect(session.current)
   }
 }
 
-const override = async (deckId, userId, { attemptId } = {}) => {
+const override = async (deckId, userId) => {
   await getAccessibleDeck(deckId, userId)
   const session = await learnSessionModel.findOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (!session) throw new ApiError(StatusCodes.NOT_FOUND, 'Khong co phien hoc dang chay.')
 
-  assertQuestionAttempt(session, attemptId, session.step - 1)
   const lg = session.lastGraded
   if (!lg || lg.outcome === LEARN_OUTCOME.CORRECT || lg.retypeCompleted) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Khong co cau vua cham sai de ghi nhan dung.')
@@ -650,11 +617,10 @@ const override = async (deckId, userId, { attemptId } = {}) => {
   cs.stage = lg.stageBefore
 
   applyOutcome(session, cs, LEARN_OUTCOME.CORRECT)
-  if ([LEARN_OUTCOME.WRONG, LEARN_OUTCOME.DONTKNOW].includes(lg.outcome)) {
-    session.stats.correctStreak = (lg.correctStreakBefore ?? 0) + 1
-  }
   lg.outcome = LEARN_OUTCOME.CORRECT
   if (session.pendingRetype?.flashcardId === lg.flashcardId) session.pendingRetype = null
+
+  if (cs.mastered) await syncProgress(userId, cs.flashcardId, LEARNING_STATUS.REMEMBERED)
 
   const cmap = await cardsMap(deckId)
   const done = session.cards.every((c) => c.mastered)
@@ -670,8 +636,7 @@ const override = async (deckId, userId, { attemptId } = {}) => {
   session.markModified('current')
   session.markModified('pendingRetype')
   session.markModified('lastGraded')
-  await saveGrade(session)
-  if (cs.mastered) await syncProgress(userId, cs.flashcardId, LEARNING_STATUS.REMEMBERED)
+  await session.save()
   return { ...present(session, cmap), summary: done ? buildSummary(session, cmap.byId) : null }
 }
 

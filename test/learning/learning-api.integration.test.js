@@ -18,8 +18,6 @@ import {
   userModel
 } from '../../src/models/index.js'
 
-import learnSessionService from '../../src/services/client/learnSession.service.js'
-
 const enabled = process.env.RUN_LEARNING_INTEGRATION === 'true'
 const baseUrl = process.env.LEARNING_API_BASE_URL || 'http://localhost:3000/api/v1'
 
@@ -576,85 +574,4 @@ test('learning APIs work together end to end', { skip: !enabled }, async () => {
 
   const lateOverride = await api(`/decks/${deckId}/learn/session/override`, { method: 'POST', body: '{}' })
   assert.equal(lateOverride.response.status, 400)
-})
-
-test('adaptive streak survives resume and counts a graded attempt only once', { skip: !enabled }, async () => {
-  const streakDeck = await deckModel.create({ ownerId: user._id, title: 'Streak fixture', visibility: 'private', cardCount: 12 })
-  try {
-    const deckCards = await flashcardModel.create(Array.from({ length: 12 }, (_, index) => ({
-      deckId: streakDeck._id,
-      front: 'Prompt ' + index,
-      back: 'Answer ' + index,
-      sortOrder: index
-    })))
-    const answers = new Map(deckCards.map(card => [card._id.toString(), card.back]))
-    const deckId = streakDeck._id
-    const actorId = user._id
-    const service = learnSessionService
-    const submit = (question, value = answers.get(question.flashcardId)) =>
-      service.answer(deckId, actorId, { flashcardId: question.flashcardId, attemptId: question.attemptId, selectedAnswer: value })
-    let session = await service.startOrResume(deckId, actorId, {
-      config: { types: ['written'], blockSize: 7, retypeWrongAnswers: true }
-    })
-    assert.equal(session.correctStreak, 0)
-    // Existing sessions may predate the stored streak.
-    await learnSessionModel.collection.updateOne({ _id: session.sessionId }, { $unset: { 'stats.correctStreak': '' } })
-    assert.equal((await service.getCurrent(deckId, actorId)).correctStreak, 0)
-
-    const attempts = await Promise.allSettled([submit(session.current), submit(session.current)])
-    assert.equal(attempts.filter(attempt => attempt.status === 'fulfilled').length, 1)
-    assert.equal(attempts.find(attempt => attempt.status === 'rejected').reason.statusCode, 409)
-    session = await service.getCurrent(deckId, actorId)
-    assert.equal(session.correctStreak, 1)
-    let question = session.current
-    for (const expected of [2, 3, 4]) {
-      const graded = await submit(question)
-      assert.equal(graded.correctStreak, expected)
-      question = graded.next
-    }
-
-    const wrong = await submit(question, 'Totally incorrect')
-    assert.equal(wrong.correctStreak, 0)
-    assert.equal(wrong.retype.attemptId, question.attemptId)
-    const corrected = await service.override(deckId, actorId, { attemptId: wrong.retype.attemptId })
-    assert.equal(corrected.correctStreak, 5)
-    await assert.rejects(service.override(deckId, actorId, { attemptId: wrong.retype.attemptId }), { statusCode: 400 })
-    question = corrected.current
-    for (const expected of [6, 7, 8, 9, 10]) {
-      const graded = await submit(question)
-      assert.equal(graded.correctStreak, expected)
-      question = graded.next
-      if (expected === 7) {
-        const resumed = await service.startOrResume(deckId, actorId)
-        assert.equal(resumed.correctStreak, 7)
-        assert.equal(resumed.current.attemptId, question.attemptId)
-        assert.equal(resumed.block.index, 1)
-      }
-    }
-
-    const retry = await submit(question, 'Totally incorrect')
-    assert.equal(retry.correctStreak, 0)
-    const retype = (typedAnswer) => service.retype(deckId, actorId, {
-      flashcardId: question.flashcardId,
-      attemptId: retry.retype.attemptId,
-      typedAnswer
-    })
-    const rejected = await retype('Still incorrect')
-    assert.equal(rejected.accepted, false)
-    assert.equal(rejected.correctStreak, 0)
-    const accepted = await retype(retry.correctAnswer)
-    assert.equal(accepted.accepted, true)
-    assert.equal(accepted.correctStreak, 0)
-    assert.equal((await submit(accepted.next)).correctStreak, 1)
-    const restarted = await service.reset(deckId, actorId, { restart: true, config: { types: ['written'] } })
-    assert.equal(restarted.correctStreak, 0)
-  } finally {
-    const deckCards = await flashcardModel.distinct('_id', { deckId: streakDeck._id })
-    await Promise.all([
-      cardProgressModel.deleteMany({ userId: user._id, flashcardId: { $in: deckCards } }),
-      learnSessionModel.deleteMany({ userId: user._id, deckId: streakDeck._id }),
-      flashcardModel.deleteMany({ deckId: streakDeck._id }),
-      deckModel.deleteOne({ _id: streakDeck._id })
-    ])
-  }
 })
