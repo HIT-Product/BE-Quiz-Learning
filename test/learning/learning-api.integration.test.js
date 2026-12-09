@@ -437,6 +437,10 @@ test('learning APIs work together end to end', { skip: !enabled }, async () => {
   const override = await api(`/decks/${deckId}/learn/session/override`, { method: 'POST', body: '{}' })
   assert.equal(override.response.status, 200)
   assert.equal(override.json.data.status, 'completed')
+  assert.equal(override.json.data.retype, null)
+  assert.equal(override.json.data.summary.totalAnswered, 1)
+  assert.equal(override.json.data.summary.totalCorrect, 1)
+  assert.equal(override.json.data.summary.accuracy, 100)
 
   const reset = await api(`/decks/${deckId}/learn/session/reset`, {
     method: 'POST',

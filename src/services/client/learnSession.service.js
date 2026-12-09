@@ -319,6 +319,7 @@ const buildSummary = (session, cardsById) => {
   return {
     totalCards: session.cards.length,
     totalAnswered,
+    totalCorrect,
     accuracy: totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0,
     hardestCards: hardest,
     durationSec: Math.round((Date.now() - new Date(session.startedAt).getTime()) / 1000)
@@ -627,7 +628,7 @@ const override = async (deckId, userId) => {
     session.status = LEARN_SESSION_STATUS.COMPLETED
     session.completedAt = new Date()
     session.current = null
-  } else if (!session.current) {
+  } else if (!session.current || session.current.flashcardId === lg.flashcardId) {
     activateCards(session)
     issueNext(session, cmap)
   }
@@ -636,7 +637,7 @@ const override = async (deckId, userId) => {
   session.markModified('pendingRetype')
   session.markModified('lastGraded')
   await session.save()
-  return present(session, cmap)
+  return { ...present(session, cmap), summary: done ? buildSummary(session, cmap.byId) : null }
 }
 
 const reset = async (deckId, userId, { restart = false, resetProgress = false, mode, config } = {}) => {

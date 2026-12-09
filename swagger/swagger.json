@@ -1266,7 +1266,8 @@
         "tags": [
           "Learn"
         ],
-        "summary": "Ghi de phien hoc hien tai",
+        "summary": "Ghi nhan cau vua cham sai la dung",
+        "description": "Tra ve phien hoc da cap nhat. data.summary la null khi phien chua ket thuc. Khi hoan tat, summary bao gom totalAnswered, totalCorrect, accuracy va thong ke cua ca phien.",
         "operationId": "overrideLearnSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/JsonBody"
