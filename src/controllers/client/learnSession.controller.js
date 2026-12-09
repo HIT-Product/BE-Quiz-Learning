@@ -29,7 +29,7 @@ const retype = catchAsync(async (req, res) => {
 
 // [POST] /decks/:deckId/learn/session/override
 const override = catchAsync(async (req, res) => {
-  const data = await learnSessionService.override(req.params.deckId, req.user._id)
+  const data = await learnSessionService.override(req.params.deckId, req.user._id, req.body)
   res.status(StatusCodes.OK).json(response(StatusCodes.OK, 'Da ghi nhan dap an dung.', data))
 })
 
