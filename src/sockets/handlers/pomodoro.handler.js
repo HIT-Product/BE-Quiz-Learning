@@ -92,7 +92,7 @@ const registerPomodoroHandlers = (nsp, socket) => {
 
         await pomodoroSessionModel.create({
           roomId,
-          startedBy: userId,
+          startedBy: socket.user._id,
           phase: POMODORO_PHASE.WORK,
           durationMin: room.pomodoroWorkMin,
           startedAt: new Date(startedAt)
