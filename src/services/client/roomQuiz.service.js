@@ -10,14 +10,12 @@ import studyRoomService from './studyRoom.service.js'
 const missing = () => new ApiError(StatusCodes.NOT_FOUND, 'Không tìm thấy lượt học chung.')
 const conflict = () => new ApiError(StatusCodes.CONFLICT, 'Lượt học đã thay đổi. Vui lòng thử lại.')
 
-async function assertRoom(roomId, userId, hostOnly = false) {
-  const [room] = await Promise.all([
-    studyRoomService.findOpenRoom(roomId),
-    studyRoomService.assertActiveParticipant(roomId, userId)
-  ])
-  if (hostOnly && String(room.hostId) !== String(userId)) {
-    throw new ApiError(StatusCodes.FORBIDDEN, 'Chỉ chủ phòng có thể điều khiển lượt học.')
+async function assertRoom(roomId, userId, moderatorOnly = false, credentials) {
+  const { room } = await studyRoomService.assertJoinedParticipant(roomId, userId, credentials)
+  if (moderatorOnly && ![room.hostId, room.deputyId].some(id => id && String(id) === String(userId))) {
+    throw new ApiError(StatusCodes.FORBIDDEN, 'Chỉ chủ phòng hoặc phó phòng được điều khiển lượt học.')
   }
+  return room
 }
 
 async function getPublicDeck(deckId) {
@@ -59,14 +57,14 @@ function present(round, deck, userId) {
 
 const current = (roomId) => roomQuizModel.findOne({ roomId, expiresAt: { $gt: new Date() } })
 
-async function get(roomId, userId) {
-  await assertRoom(roomId, userId)
+async function get(roomId, userId, _body, credentials) {
+  await assertRoom(roomId, userId, false, credentials)
   const round = await current(roomId)
   return round ? present(round, await getPublicDeck(round.deckId), userId) : null
 }
 
-async function start(roomId, userId, { deckId, retryRoundId }) {
-  await assertRoom(roomId, userId, true)
+async function start(roomId, userId, { deckId, retryRoundId }, credentials) {
+  await assertRoom(roomId, userId, true, credentials)
   const previous = await current(roomId)
   if (previous && !previous.endedAt) throw conflict()
   if (retryRoundId && (!previous || String(previous.roundId) !== retryRoundId)) throw conflict()
@@ -97,8 +95,8 @@ async function start(roomId, userId, { deckId, retryRoundId }) {
   }
 }
 
-async function submit(roomId, userId, { roundId, answers }) {
-  await assertRoom(roomId, userId)
+async function submit(roomId, userId, { roundId, answers }, credentials) {
+  await assertRoom(roomId, userId, false, credentials)
   const round = await current(roomId)
   if (!round || String(round.roundId) !== roundId) throw missing()
   const deck = await getPublicDeck(round.deckId)
@@ -122,8 +120,8 @@ async function submit(roomId, userId, { roundId, answers }) {
   throw conflict()
 }
 
-async function end(roomId, userId, { roundId }) {
-  await assertRoom(roomId, userId, true)
+async function end(roomId, userId, { roundId }, credentials) {
+  await assertRoom(roomId, userId, true, credentials)
   const round = await current(roomId)
   if (!round || String(round.roundId) !== roundId) throw missing()
   const deck = await getPublicDeck(round.deckId)

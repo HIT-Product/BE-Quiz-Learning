@@ -38,7 +38,6 @@ const ROOM_LIMITS = {
   BREAK_MIN: 1,
   BREAK_MAX: 60,
   MESSAGE_PAGE_SIZE: 50,
-  IDLE_CLOSE_MINUTES: 60,
   DISCONNECT_GRACE_MS: 20_000,
   DEVICE_ID_MIN: 8,
   DEVICE_ID_MAX: 128,
@@ -47,7 +46,7 @@ const ROOM_LIMITS = {
   HEARTBEAT_SECONDS: 25,
   SWITCH_REQUEST_SECONDS: 60,
   SWITCH_REQUESTS_PER_MINUTE: 5,
-  EMPTY_CLOSE_MINUTES: 10
+  EMPTY_CLOSE_MINUTES: 5
 }
 
 const ROOM_REDIS_KEY = {
@@ -58,6 +57,7 @@ const ROOM_REDIS_KEY = {
   CLOSE_LOCK: (roomId) => `room:v3:${roomId}:close-lock`,
   POMODORO: (roomId) => `room:v3:${roomId}:pomodoro`,
   LEADERBOARD: (roomId) => `room:v3:${roomId}:lb`,
+  LEADERBOARD_FLUSH: (roomId) => `room:v3:${roomId}:lb-flush`,
   STUDY_MARK: (roomId, userId) => `room:v3:${roomId}:study:${userId}`,
   STUDY_MARK_INDEX: (roomId) => `room:v3:${roomId}:study-keys`,
   RL_CHAT: (userId) => `rl:chat:${userId}`,

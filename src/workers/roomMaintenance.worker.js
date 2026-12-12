@@ -28,6 +28,7 @@ const createRoomMaintenanceWorker = (nsp) => {
     }
   )
 
+  worker.on('error', (error) => logger.error(`Room maintenance worker error: ${error.message}`))
   worker.on(QUEUE_EVENT.COMPLETED, (job) => {
     logger.info(`Room maintenance job ${job.id} completed`)
   })

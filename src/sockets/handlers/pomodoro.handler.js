@@ -2,9 +2,12 @@ import Joi from 'joi'
 
 import { pomodoroQueue } from '../../queues/index.js'
 import { redisClient } from '../../configs/redis.config.js'
-import { studyRoomModel, pomodoroSessionModel } from '../../models/index.js'
+import { pomodoroSessionModel } from '../../models/index.js'
 import { roomRealtimeService, roomSessionService } from '../services/index.js'
 import { serializePomodoroState } from '../contracts/pomodoro.contract.js'
+import { assertCurrentRoomSession } from '../utils/roomSessionGuard.js'
+import { assertRoomAuthority } from '../utils/roomRoles.js'
+import { withRoomMutation } from '../utils/roomMutationLock.js'
 import { safeHandler, socketError } from '../utils/socketHandler.js'
 import {
   POMODORO_JOB_NAME,
@@ -18,10 +21,9 @@ const roomActionSchema = Joi.object({
   roomId: Joi.string().hex().length(24).required()
 })
 
-const assertHost = async (roomId, userId) => {
-  const room = await studyRoomModel.findById(roomId).select('hostId pomodoroWorkMin pomodoroBreakMin').lean()
-  if (!room) throw socketError('ROOM_CLOSED', 'Phong khong ton tai hoac da dong.')
-  if (String(room.hostId) !== String(userId)) throw socketError('NOT_HOST', 'Chi chu phong moi dieu khien Pomodoro.')
+const assertHost = async (roomId, socket) => {
+  const room = await assertCurrentRoomSession(socket, roomId)
+  assertRoomAuthority(room, socket.user._id)
   return room
 }
 
@@ -60,13 +62,12 @@ const addPhaseEndJob = async (roomId, cycle, phase, delaySec) => {
 }
 
 const registerPomodoroHandlers = (nsp, socket) => {
-  const userId = socket.user._id
 
   socket.on(
     'pomodoro:start',
-    safeHandler(async (payload) => {
+    safeHandler((payload) => withRoomMutation(async () => {
       const { roomId } = validateRoomAction(payload)
-      const room = await assertHost(roomId, userId)
+      const room = await assertHost(roomId, socket)
 
       const result = await withPomodoroLock(roomId, async () => {
         const key = ROOM_REDIS_KEY.POMODORO(roomId)
@@ -116,14 +117,14 @@ const registerPomodoroHandlers = (nsp, socket) => {
 
       nsp.to(`room:${roomId}`).emit('pomodoro:started', result)
       return result
-    })
+    }))
   )
 
   socket.on(
     'pomodoro:pause',
-    safeHandler(async (payload) => {
+    safeHandler((payload) => withRoomMutation(async () => {
       const { roomId } = validateRoomAction(payload)
-      await assertHost(roomId, userId)
+      await assertHost(roomId, socket)
 
       const result = await withPomodoroLock(roomId, async () => {
         const key = ROOM_REDIS_KEY.POMODORO(roomId)
@@ -148,14 +149,14 @@ const registerPomodoroHandlers = (nsp, socket) => {
 
       nsp.to(`room:${roomId}`).emit('pomodoro:paused', result)
       return result
-    })
+    }))
   )
 
   socket.on(
     'pomodoro:resume',
-    safeHandler(async (payload) => {
+    safeHandler((payload) => withRoomMutation(async () => {
       const { roomId } = validateRoomAction(payload)
-      await assertHost(roomId, userId)
+      await assertHost(roomId, socket)
 
       const result = await withPomodoroLock(roomId, async () => {
         const key = ROOM_REDIS_KEY.POMODORO(roomId)
@@ -192,14 +193,14 @@ const registerPomodoroHandlers = (nsp, socket) => {
 
       nsp.to(`room:${roomId}`).emit('pomodoro:resumed', result)
       return result
-    })
+    }))
   )
 
   socket.on(
     'pomodoro:reset',
-    safeHandler(async (payload) => {
+    safeHandler((payload) => withRoomMutation(async () => {
       const { roomId } = validateRoomAction(payload)
-      await assertHost(roomId, userId)
+      await assertHost(roomId, socket)
 
       await withPomodoroLock(roomId, async () => {
         const key = ROOM_REDIS_KEY.POMODORO(roomId)
@@ -221,7 +222,7 @@ const registerPomodoroHandlers = (nsp, socket) => {
       const result = serializePomodoroState()
       nsp.to(`room:${roomId}`).emit('pomodoro:reset', result)
       return result
-    })
+    }))
   )
 }
 

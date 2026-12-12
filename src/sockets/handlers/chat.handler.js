@@ -1,8 +1,9 @@
 import Joi from 'joi'
 
 import { redisClient } from '../../configs/redis.config.js'
-import { roomMessageModel, studyRoomModel } from '../../models/index.js'
+import { roomMessageModel } from '../../models/index.js'
 import { ROOM_REDIS_KEY, ROOM_LIMITS } from '../../constants/index.js'
+import { assertCurrentRoomSession } from '../utils/roomSessionGuard.js'
 import { safeHandler, socketError } from '../utils/socketHandler.js'
 
 const chatSchema = Joi.object({
@@ -27,8 +28,8 @@ const registerChatHandlers = (nsp, socket) => {
       if (error) throw socketError('INVALID_PAYLOAD', 'Noi dung tin nhan khong hop le.')
 
       const { roomId, message } = value
-      if (socket.data.roomId !== roomId) throw socketError('NOT_PARTICIPANT', 'Ban chua tham gia phong.')
-      if (!socket.data.chatEnabled) throw socketError('CHAT_DISABLED', 'Chat dang bi tat trong phong nay.')
+      const room = await assertCurrentRoomSession(socket, roomId)
+      if (room.settings.chatEnabled === false) throw socketError('CHAT_DISABLED', 'Chat dang bi tat trong phong nay.')
 
       const rlKey = ROOM_REDIS_KEY.RL_CHAT(userId)
       const count = await redisClient.incr(rlKey)
@@ -49,13 +50,13 @@ const registerChatHandlers = (nsp, socket) => {
       if (error) throw socketError('INVALID_PAYLOAD', 'Payload xoa tin nhan khong hop le.')
 
       const { roomId, messageId } = value
-      if (socket.data.roomId !== roomId) throw socketError('NOT_PARTICIPANT', 'Ban chua tham gia phong.')
+      const room = await assertCurrentRoomSession(socket, roomId)
+      if (room.settings.chatEnabled === false) throw socketError('CHAT_DISABLED', 'Chat đang tắt.')
 
       const msg = await roomMessageModel.findOne({ _id: messageId, roomId, deletedAt: null })
       if (!msg) throw socketError('NOT_FOUND', 'Tin nhan khong ton tai.')
 
-      const room = await studyRoomModel.findById(roomId).select('hostId').lean()
-      const isHost = String(room?.hostId) === String(userId)
+      const isHost = [room.hostId, room.deputyId].some(id => id && String(id) === String(userId))
       const isSender = String(msg.senderId) === String(userId)
       if (!isHost && !isSender) throw socketError('FORBIDDEN', 'Ban khong co quyen xoa tin nhan nay.')
 

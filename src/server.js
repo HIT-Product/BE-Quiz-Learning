@@ -10,8 +10,12 @@ import swaggerUi from 'swagger-ui-express'
 import { StatusCodes } from 'http-status-codes'
 
 import './configs/google.config.js'
+import { roomParticipantModel, studyRoomModel } from './models/index.js'
+import roomJoinRequestModel from './models/roomJoinRequest.model.js'
 import { initSocket } from './sockets/index.js'
 import { emailQueue, pomodoroQueue, roomMaintenanceQueue } from './queues/index.js'
+import { createRoomMaintenanceWorker } from './workers/roomMaintenance.worker.js'
+import { ROOM_MAINTENANCE_JOB_NAME, ROOM_MAINTENANCE_QUEUE_OPTIONS } from './constants/index.js'
 import { createPomodoroWorker } from './workers/pomodoro.worker.js'
 import { startLearningPathWorker } from './queues/learningPath.queue.js'
 import { aiAvailable } from './services/client/flashcardAi.provider.js'
@@ -102,15 +106,21 @@ app.use(errorMiddleware.errorConverter)
 app.use(errorMiddleware.errorHandler)
 
 let closeLearningPathWorker
+let maintenanceWorker
 const startServer = async () => {
   await connectDB()
+  await Promise.all([studyRoomModel.init(), roomParticipantModel.init(), roomJoinRequestModel.init()])
 
   // Xoa scheduler legacy, nhung khong drain queue de tranh mat job khi redeploy.
-  await roomMaintenanceQueue.removeJobScheduler(ROOM_MAINTENANCE_SCHEDULER_ID.CLOSE_IDLE_ROOMS)
+  await roomMaintenanceQueue.removeJobScheduler(ROOM_MAINTENANCE_SCHEDULER_ID.LEGACY_CLOSE_IDLE_ROOMS)
 
   io = initSocket(httpServer)
   const nsp = io.of('/study-rooms')
   pomodoroWorker = createPomodoroWorker(nsp)
+  maintenanceWorker = createRoomMaintenanceWorker(nsp)
+  await roomMaintenanceQueue.upsertJobScheduler(ROOM_MAINTENANCE_SCHEDULER_ID.CLOSE_IDLE_ROOMS,
+    { every: ROOM_MAINTENANCE_QUEUE_OPTIONS.CLOSE_IDLE_EVERY_MS },
+    { name: ROOM_MAINTENANCE_JOB_NAME.CLOSE_IDLE_ROOMS, opts: { removeOnComplete: 50, removeOnFail: 100 } })
   if (aiAvailable()) closeLearningPathWorker = await startLearningPathWorker()
 
   await new Promise((resolve, reject) => {
@@ -161,6 +171,7 @@ const shutdown = async (signal, exitCode = 0) => {
     await closeHttpServer()
 
     const resources = [emailQueue.close(), pomodoroQueue.close(), roomMaintenanceQueue.close()]
+    if (maintenanceWorker) resources.push(maintenanceWorker.close())
     if (pomodoroWorker) resources.push(pomodoroWorker.close())
     if (closeLearningPathWorker) resources.push(closeLearningPathWorker())
 

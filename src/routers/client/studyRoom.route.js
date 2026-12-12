@@ -4,6 +4,7 @@ import Joi from 'joi'
 import { studyRoomController } from '../../controllers/client/index.js'
 import { validateMiddleware, authMiddleware, rateLimitMiddleware } from '../../middlewares/index.js'
 import { studyRoomValidation } from '../../validations/client/index.js'
+import { withRoomMutation } from '../../sockets/utils/roomMutationLock.js'
 import roomQuizService from '../../services/client/roomQuiz.service.js'
 import { catchAsync, response } from '../../utils/index.js'
 
@@ -24,6 +25,21 @@ const joinRoomRateLimit = rateLimitMiddleware({
 })
 
 studyRoomRouter.use(authMiddleware)
+
+const moderateLimit = rateLimitMiddleware({ keyPrefix: 'study-room:moderate', max: 30, windowSec: 60 })
+const bulkLimit = rateLimitMiddleware({ keyPrefix: 'study-room:bulk-approval', max: 5, windowSec: 60 })
+const roomParams = validateMiddleware(studyRoomValidation.roomIdParam)
+
+studyRoomRouter.get('/mine/active', studyRoomController.owned)
+studyRoomRouter.get('/join-requests/me', studyRoomController.ownRequest)
+studyRoomRouter.get('/:id/join-requests/me', roomParams, studyRoomController.ownRequest)
+studyRoomRouter.get('/:id/join-requests', roomParams, studyRoomController.requestList)
+studyRoomRouter.delete('/:id/join-requests/me', roomParams, studyRoomController.cancelRequest)
+studyRoomRouter.patch('/:id/join-requests/approve-all', bulkLimit, roomParams, studyRoomController.decide)
+studyRoomRouter.patch('/:id/join-requests/:requestId', moderateLimit, validateMiddleware({
+  params: Joi.object({ id: Joi.string().hex().length(24).required(), requestId: Joi.string().hex().length(24).required() }),
+  body: Joi.object({ accept: Joi.boolean().strict().required() })
+}), studyRoomController.decide)
 
 studyRoomRouter.get('/', validateMiddleware(studyRoomValidation.list), studyRoomController.list)
 studyRoomRouter.post(
@@ -64,7 +80,8 @@ studyRoomRouter.patch('/:id/close', validateMiddleware(studyRoomValidation.roomI
 
 const id = Joi.string().hex().length(24)
 const roomQuizHandler = (action) => catchAsync(async (req, res) => {
-  const data = await action(req.params.id, req.user._id, req.body)
+  const run = () => action(req.params.id, req.user._id, req.body, { sessionId: req.user.sessionId, deviceId: req.get('x-device-id') })
+  const data = await (req.method === 'GET' ? run() : withRoomMutation(run))
   res.json(response(200, 'Đã cập nhật lượt học chung.', data))
 })
 const quizRoundBody = (body) => validateMiddleware({ ...studyRoomValidation.roomIdParam, body })

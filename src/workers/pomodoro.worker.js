@@ -5,6 +5,7 @@ import { pomodoroSessionModel, studyRoomModel } from '../models/index.js'
 import { pomodoroQueue } from '../queues/index.js'
 import { roomRealtimeService } from '../sockets/services/index.js'
 import { serializePomodoroState } from '../sockets/contracts/pomodoro.contract.js'
+import { withRoomMutation } from '../sockets/utils/roomMutationLock.js'
 import { logger } from '../utils/index.js'
 import {
   POMODORO_JOB_NAME,
@@ -12,10 +13,12 @@ import {
   POMODORO_STATUS,
   QUEUE_EVENT,
   QUEUE_NAME,
-  ROOM_REDIS_KEY
+  ROOM_REDIS_KEY,
+  ROOM_STATUS
 } from '../constants/index.js'
 
 const handlePhaseEnd = async (nsp, { roomId, expectedCycle, expectedPhase }) => {
+  if (!(await studyRoomModel.exists({ _id: roomId, status: ROOM_STATUS.OPEN }))) return { skipped: true }
   const key = ROOM_REDIS_KEY.POMODORO(roomId)
   const pomo = await redisClient.hgetall(key)
 
@@ -83,7 +86,7 @@ const createPomodoroWorker = (nsp) => {
     QUEUE_NAME.POMODORO,
     async (job) => {
       if (job.name !== POMODORO_JOB_NAME.PHASE_END) return null
-      return handlePhaseEnd(nsp, job.data)
+      return withRoomMutation(() => handlePhaseEnd(nsp, job.data))
     },
     {
       connection: createRedisClient(),

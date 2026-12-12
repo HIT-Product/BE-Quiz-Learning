@@ -37,6 +37,7 @@ const errorHandler = async (err, req, res, next) => {
   const response = {
     statusCode,
     message,
+    ...(err.isOperational && typeof err.code === 'string' && { code: err.code }),
     ...(envConfig.server.nodeEnv === 'development' && !sensitiveRequest && { stack: err.stack })
   }
 

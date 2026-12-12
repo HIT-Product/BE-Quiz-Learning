@@ -29,6 +29,11 @@ const studyRoomSchema = new mongoose.Schema(
       required: true,
       index: true
     },
+    ownerSlot: { type: mongoose.Schema.Types.ObjectId, unique: true, sparse: true, select: false },
+    creatorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', immutable: true },
+    deputyId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    hostOfflineUntil: { type: Date, default: null },
+    closeReason: { type: String, enum: ['manual', 'empty'] },
     title: {
       type: String,
       required: true,
@@ -76,6 +81,7 @@ const studyRoomSchema = new mongoose.Schema(
       default: () => ({})
     },
     settings: {
+      requireApproval: { type: Boolean, default: false },
       chatEnabled: { type: Boolean, default: true },
       leaderboardEnabled: { type: Boolean, default: true },
       cameraAllowed: { type: Boolean, default: true },
@@ -89,6 +95,7 @@ const studyRoomSchema = new mongoose.Schema(
 
 studyRoomSchema.index({ visibility: 1, status: 1, createdAt: -1 })
 studyRoomSchema.index({ status: 1, emptySince: 1 })
+studyRoomSchema.index({ hostId: 1, status: 1 })
 studyRoomSchema.index({ createdAt: -1 })
 
 export default model('StudyRoom', studyRoomSchema)

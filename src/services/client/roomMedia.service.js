@@ -2,13 +2,15 @@ import { StatusCodes } from 'http-status-codes'
 import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk'
 
 import { envConfig } from '../../configs/index.js'
-import { ROOM_ROLE } from '../../constants/index.js'
 import { ApiError, logger } from '../../utils/index.js'
 import roomSessionService from '../../sockets/services/roomSession.service.js'
 
 const apiUrl = String(envConfig.livekit?.url || '')
   .replace(/^wss:/, 'https:')
   .replace(/^ws:/, 'http:')
+
+const liveKitCloud = Boolean(apiUrl && new URL(apiUrl).hostname.endsWith('.livekit.cloud'))
+const participantIdentity = (userId, lease) => `${String(userId)}-${lease.generation}-${lease.socketId}`
 
 const client =
   apiUrl && envConfig.livekit?.apiKey && envConfig.livekit?.apiSecret
@@ -37,7 +39,7 @@ const listUserParticipants = async (roomId, userId) => {
   }
 }
 
-const issueParticipantToken = async ({ room, user, participant, deviceId, sessionId }) => {
+const issueParticipantToken = async ({ room, user, deviceId, sessionId }) => {
   assertConfigured()
   const activeDevice = await roomSessionService.getActiveDevice(user._id)
   const ownsLease =
@@ -50,7 +52,7 @@ const issueParticipantToken = async ({ room, user, participant, deviceId, sessio
     throw new ApiError(StatusCodes.CONFLICT, 'Phiên phòng học không còn hợp lệ. Hãy kết nối lại.')
   }
 
-  const isHost = participant.role === ROOM_ROLE.HOST || String(room.hostId) === String(user._id)
+  const isHost = String(room.hostId) === String(user._id)
   const sources = []
   if (room.settings?.cameraAllowed !== false) sources.push(TrackSource.CAMERA)
   if (room.settings?.micAllowed !== false && (isHost || !room.settings?.micLocked)) {
@@ -60,11 +62,11 @@ const issueParticipantToken = async ({ room, user, participant, deviceId, sessio
     sources.push(TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO)
   }
 
-  const identity = `${String(user._id)}-${activeDevice.generation}-${activeDevice.socketId}`
+  const identity = participantIdentity(user._id, activeDevice)
   const token = new AccessToken(envConfig.livekit.apiKey, envConfig.livekit.apiSecret, {
     identity,
     name: user.displayName,
-    ttl: '10m',
+    ttl: '60s',
     metadata: JSON.stringify({
       userId: String(user._id),
       roomId: String(room._id),
@@ -93,12 +95,21 @@ const ignoreMissing = (error) => {
   throw error
 }
 
-const removeParticipant = async (roomId, userId) => {
+const removeParticipant = async (roomId, userId, previousLease) => {
   const service = assertConfigured()
-  const participants = await listUserParticipants(roomId, userId)
-  await Promise.allSettled(
-    participants.map((participant) => service.removeParticipant(String(roomId), participant.identity))
-  )
+  const [participants, lease] = await Promise.all([
+    listUserParticipants(roomId, userId),
+    previousLease ?? roomSessionService.getActiveDevice(userId)
+  ])
+  const identities = new Set(participants.map(({ identity }) => identity))
+  // Include a token issued to a session that has yet to open its media connection.
+  if (liveKitCloud && String(lease?.roomId) === String(roomId)) {
+    identities.add(participantIdentity(userId, lease))
+  }
+  const cutoff = liveKitCloud ? { revokeTokenTs: BigInt(Math.floor(Date.now() / 1000) + 1) } : undefined
+  await Promise.all([...identities].map((identity) =>
+    service.removeParticipant(String(roomId), identity, cutoff).catch(ignoreMissing)
+  ))
 }
 
 const deleteRoom = async (roomId) => {
@@ -107,6 +118,14 @@ const deleteRoom = async (roomId) => {
   } catch (error) {
     ignoreMissing(error)
   }
+}
+
+const muteMemberMicrophone = async (roomId, userId) => {
+  const service = assertConfigured()
+  const participants = await listUserParticipants(roomId, userId)
+  await Promise.all(participants.flatMap(({ identity, tracks = [] }) => tracks
+    .filter(track => track.source === TrackSource.MICROPHONE && !track.muted)
+    .map(track => service.mutePublishedTrack(String(roomId), identity, track.sid, true))))
 }
 
 const muteAllMicrophones = async (roomId, exceptUserId = null) => {
@@ -156,9 +175,9 @@ const updateMicrophonePermission = async ({
   )
 }
 
-const removeParticipantForHandoff = async (roomId, userId) => {
+const removeParticipantForHandoff = async (roomId, userId, previousLease) => {
   try {
-    await removeParticipant(roomId, userId)
+    await removeParticipant(roomId, userId, previousLease)
   } catch (error) {
     logger.warn(`LiveKit handoff cleanup failed: room=${roomId} user=${userId} error=${error.message}`)
   }
@@ -168,6 +187,7 @@ export default {
   issueParticipantToken,
   removeParticipant,
   deleteRoom,
+  muteMemberMicrophone,
   muteAllMicrophones,
   updateMicrophonePermission,
   removeParticipantForHandoff
