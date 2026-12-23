@@ -21,6 +21,11 @@ jobs:
   ci:
     if: github.event_name != 'workflow_dispatch' || inputs.operation == 'deploy'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      merged: ${{ steps.merged.outputs.result }}
     timeout-minutes: 20
     defaults:
       run:
@@ -37,13 +42,26 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: docker build --tag quiz-ci:${{ github.sha }} .
+      - name: Verify merged pull request for this commit
+        id: merged
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            jq -er --arg sha "$GITHUB_SHA" '
+              any(.[]; .base.ref == "main" and .merged_at != null and .merge_commit_sha == $sha)
+              | tostring')
+          echo "result=$merged" >> "$GITHUB_OUTPUT"
 
   oracle:
     needs: ci
     if: >-
-      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main' &&
-      (needs.ci.result == 'success' || inputs.operation == 'check' || inputs.operation == 'rollback')
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && needs.ci.result == 'success' && needs.ci.outputs.merged == 'true') ||
+       (github.event_name == 'workflow_dispatch' &&
+        (needs.ci.result == 'success' || inputs.operation == 'check' || inputs.operation == 'rollback')))
     environment: oracle-production
     concurrency:
       group: oracle-production
@@ -57,7 +75,7 @@ jobs:
       - name: Run restricted Oracle command
         shell: bash
         env:
-          OPERATION: ${{ inputs.operation }}
+          OPERATION: ${{ github.event_name == 'push' && 'deploy' || inputs.operation }}
           SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
           HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
           HOST: ${{ secrets.ORACLE_HOST }}
