@@ -141,7 +141,7 @@ const listPublic = async ({ q, sort, page, limit } = {}) => {
 
   const [decks, total] = await Promise.all([
     deckModel.find(filter, projection).sort(order).skip(skip).limit(limitNum)
-      .populate('ownerId', 'displayName -_id').lean(),
+      .populate('ownerId', 'displayName avatarUrl -_id').lean(),
     deckModel.countDocuments(filter)
   ])
   const data = decks.map(({ ownerId: owner, ...deck }) => ({ ...deck, owner }))
