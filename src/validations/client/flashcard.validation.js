@@ -6,6 +6,8 @@ const create = {
   body: Joi.object({
     front: Joi.string().trim().required(),
     back: Joi.string().trim().required(),
+    ipa: Joi.string().trim().max(100).allow(''),
+    example: Joi.string().trim().max(500).allow(''),
     sortOrder: Joi.number().integer().min(0),
     distractors: Joi.array().items(Joi.string().trim()).default([])
   })
@@ -15,6 +17,8 @@ const update = {
   body: Joi.object({
     front: Joi.string().trim(),
     back: Joi.string().trim(),
+    ipa: Joi.string().trim().max(100).allow(''),
+    example: Joi.string().trim().max(500).allow(''),
     sortOrder: Joi.number().integer().min(0),
     distractors: Joi.array().items(Joi.string().trim()).default([])
   }).min(1)

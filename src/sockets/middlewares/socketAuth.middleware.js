@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 
 import { ROOM_LIMITS } from '../../constants/index.js'
-import { sessionModel } from '../../models/index.js'
+import { sessionModel, userModel } from '../../models/index.js'
 import { jwtUtils } from '../../utils/index.js'
 
 const validDeviceId = (value) => {
@@ -27,6 +27,11 @@ const socketAuthMiddleware = async (socket, next) => {
       expiresAt: { $gt: new Date() }
     })
     if (!sessionExists) return next(new Error('UNAUTHORIZED'))
+    if (await userModel.exists({ _id: payload._id, bannedAt: { $ne: null } })) {
+      return next(new Error('UNAUTHORIZED'))
+    }
+
+    await socket.join(`account:${payload._id}`)
 
     socket.user = {
       _id: payload._id,

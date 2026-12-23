@@ -1,4 +1,5 @@
 import morgan from 'morgan'
+import { formatRequestBody } from '../utils/flashcardAiRequest.js'
 
 import {
   HTTP_STATUS_FALLBACK,
@@ -24,7 +25,7 @@ const stream = {
   }
 }
 
-morgan.token(MORGAN_TOKEN.BODY, (req) => JSON.stringify(req.body))
+morgan.token(MORGAN_TOKEN.BODY, formatRequestBody)
 morgan.token(MORGAN_TOKEN.PARAMS, (req) => JSON.stringify(req.params))
 
 const morganMiddleware = morgan(MORGAN_FORMAT, {

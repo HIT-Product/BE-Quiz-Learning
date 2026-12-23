@@ -2,8 +2,8 @@ import Redis from 'ioredis'
 
 import envConfig from './env.config.js'
 
-const createRedisClient = () => {
-  const options = { maxRetriesPerRequest: null }
+const createRedisClient = (overrides) => {
+  const options = { maxRetriesPerRequest: null, ...overrides }
 
   if (envConfig.redis.url) {
     return new Redis(envConfig.redis.url, options)

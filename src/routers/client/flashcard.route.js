@@ -3,10 +3,12 @@ import { Router } from 'express'
 import { flashcardController } from '../../controllers/client/index.js'
 import { validateMiddleware, authMiddleware } from '../../middlewares/index.js'
 import { flashcardValidation } from '../../validations/client/index.js'
+import flashcardAiRouter from './flashcardAi.route.js'
 
 const flashcardRouter = Router({ mergeParams: true })
 
 flashcardRouter.use(authMiddleware)
+flashcardRouter.use(flashcardAiRouter)
 
 flashcardRouter.get('/', flashcardController.list)
 flashcardRouter.post('/', validateMiddleware(flashcardValidation.create), flashcardController.create)

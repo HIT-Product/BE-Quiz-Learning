@@ -747,6 +747,7 @@
         ],
         "summary": "Tim kiem bo the cong khai",
         "operationId": "listPublicDecks",
+        "security": [],
         "parameters": [
           {
             "name": "q",
@@ -797,6 +798,29 @@
         ],
         "summary": "Lay chi tiet bo the cong khai kem tac gia va danh sach the",
         "operationId": "getPublicDeckById",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/decks/public/{id}/preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Decks"
+        ],
+        "summary": "Xem truoc toi da 5 the cua bo the cong khai",
+        "operationId": "getPublicDeckPreview",
+        "security": [],
         "responses": {
           "200": {
             "$ref": "#/components/responses/Success"
@@ -1242,7 +1266,8 @@
         "tags": [
           "Learn"
         ],
-        "summary": "Ghi de phien hoc hien tai",
+        "summary": "Ghi nhan cau vua cham sai la dung",
+        "description": "Tra ve phien hoc da cap nhat. data.summary la null khi phien chua ket thuc. Khi hoan tat, summary bao gom totalAnswered, totalCorrect, accuracy va thong ke cua ca phien.",
         "operationId": "overrideLearnSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/JsonBody"

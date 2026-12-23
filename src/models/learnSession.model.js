@@ -1,4 +1,5 @@
 import mongoose, { model } from 'mongoose'
+import { guestStudyExpiry } from '../utils/guestStudy.js'
 
 import {
   QUESTION_TYPE,
@@ -65,7 +66,12 @@ const learnSessionSchema = new mongoose.Schema(
     pendingRetype: { type: mongoose.Schema.Types.Mixed, default: null },
     lastCardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Flashcard', default: null },
     lastGraded: { type: mongoose.Schema.Types.Mixed, default: null }, // Phục vụ override
+    roundFeedback: {
+      index: { type: Number, default: -1 },
+      outcomes: { type: [String], default: [] }
+    },
     stats: {
+      correctStreak: { type: Number, default: 0 },
       totalCorrect: { type: Number, default: 0 },
       totalWrong: { type: Number, default: 0 }
     },
@@ -89,5 +95,7 @@ learnSessionSchema.index(
     partialFilterExpression: { status: LEARN_SESSION_STATUS.IN_PROGRESS }
   }
 )
+
+learnSessionSchema.plugin(guestStudyExpiry)
 
 export default model('LearnSession', learnSessionSchema)

@@ -1,4 +1,5 @@
 import { StatusCodes } from 'http-status-codes'
+import { recordCardReview } from './cardReview.service.js'
 
 import { deckModel, flashcardModel, cardProgressModel, learnSessionModel } from '../../models/index.js'
 import { ApiError } from '../../utils/index.js'
@@ -189,18 +190,26 @@ const blockInfo = (session) => {
   }
 }
 
-// Đồng bộ tiến độ thẻ.
-const syncProgress = async (userId, flashcardId, status) => {
-  await cardProgressModel.updateOne(
-    { userId, flashcardId },
-    {
-      $set: { status, lastReviewedAt: new Date() },
-      $inc: { reviewCount: 1 },
-      $setOnInsert: { userId, flashcardId }
-    },
-    { upsert: true }
-  )
+const rememberRoundOutcome = (session, step, isCorrect) => {
+  const size = session.config.blockSize
+  const index = Math.floor(step / size)
+  const outcomes = session.roundFeedback.index === index ? [...session.roundFeedback.outcomes] : []
+  while (outcomes.length <= step % size) outcomes.push('')
+  outcomes[step % size] = isCorrect ? 'correct' : 'wrong'
+  session.roundFeedback = { index, outcomes }
 }
+
+const currentStreak = (session) => session.roundFeedback.index >= 0 ? session.stats.correctStreak : 0
+
+const presentationProgress = (session) => ({
+  block: blockInfo(session),
+  correctStreak: currentStreak(session),
+  roundFeedback: session.roundFeedback
+})
+
+// Đồng bộ tiến độ thẻ.
+const syncProgress = (userId, flashcardId, status) =>
+  recordCardReview(userId, flashcardId, status === LEARNING_STATUS.REMEMBERED)
 
 // Áp dụng kết quả trả lời vào trạng thái phiên học.
 const applyOutcome = (session, cs, outcome) => {
@@ -327,6 +336,7 @@ const buildSummary = (session, cardsById) => {
   return {
     totalCards: session.cards.length,
     totalAnswered,
+    totalCorrect,
     accuracy: totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0,
     hardestCards: hardest,
     durationSec: Math.round((Date.now() - new Date(session.startedAt).getTime()) / 1000)
@@ -378,7 +388,7 @@ const present = (session, cmap) => ({
   config: session.config,
   status: session.status,
   progress: masteryProgress(session),
-  block: blockInfo(session),
+  ...presentationProgress(session),
   current: stripCorrect(session.current),
   retype: presentRetype(session.pendingRetype)
 })
@@ -402,7 +412,7 @@ const resumeSession = async (session, cmap) => {
 }
 
 const startOrResume = async (deckId, userId, { mode = LEARN_SESSION_MODE.MASTER, config } = {}) => {
-  await getAccessibleDeck(deckId, userId)
+  const deck = await getAccessibleDeck(deckId, userId)
 
   const existing = await learnSessionModel.findOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (existing) {
@@ -418,11 +428,26 @@ const startOrResume = async (deckId, userId, { mode = LEARN_SESSION_MODE.MASTER,
 
   const cfg = buildConfig(mode, config)
   let pool = scopeFilter(cards, statusMap, progressMap, cfg.scope)
+  if (cfg.scope === LEARN_SCOPE.STARRED && pool.length === 0) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Chưa có thẻ được đánh dấu trong bộ này.')
+  }
   if (pool.length === 0) pool = cards
   if (cfg.sessionLimit) pool = pool.slice(0, cfg.sessionLimit)
 
+  if (deck.visibility === DECK_VISIBILITY.PUBLIC || cfg.scope === LEARN_SCOPE.STARRED) {
+    cfg.types = cfg.types.filter((type) => {
+      if (type === QUESTION_TYPE.MULTIPLE_CHOICE) {
+        return pool.every((card) => hasMultipleChoiceDistractor(card, cards))
+      }
+      return type !== QUESTION_TYPE.TRUE_FALSE || cards.length >= LEARN_SESSION_LIMITS.MIN_CARDS_FOR_MC_OR_TF
+    })
+    if (cfg.types.length === 0) cfg.types = [QUESTION_TYPE.WRITTEN]
+  }
+
   const needsMcOrTf = cfg.types.includes(QUESTION_TYPE.MULTIPLE_CHOICE) || cfg.types.includes(QUESTION_TYPE.TRUE_FALSE)
-  if (needsMcOrTf && pool.length < LEARN_SESSION_LIMITS.MIN_CARDS_FOR_MC_OR_TF) {
+  const availableCount = deck.visibility === DECK_VISIBILITY.PUBLIC || cfg.scope === LEARN_SCOPE.STARRED
+    ? cards.length : pool.length
+  if (needsMcOrTf && availableCount < LEARN_SESSION_LIMITS.MIN_CARDS_FOR_MC_OR_TF) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Can it nhat 2 the cho dang trac nghiem hoac dung/sai.')
   }
   if (
@@ -485,12 +510,20 @@ const answer = async (deckId, userId, payload) => {
   const result = grade(session, payload)
 
   const stageBefore = cs.stage
+  const correctStreakBefore = currentStreak(session)
+  if (questionType !== QUESTION_TYPE.FLASHCARD) {
+    session.stats.correctStreak = result.isCorrect ? correctStreakBefore + 1 : 0
+  } else if (session.roundFeedback.index < 0) {
+    session.stats.correctStreak = 0
+  }
+  rememberRoundOutcome(session, session.step, result.isCorrect)
   applyOutcome(session, cs, result.outcome)
   session.lastCardId = cs.flashcardId
   session.lastGraded = {
     flashcardId: cs.flashcardId.toString(),
     outcome: result.outcome,
-    stageBefore
+    stageBefore,
+    correctStreakBefore
   }
   session.step++
 
@@ -540,7 +573,7 @@ const answer = async (deckId, userId, payload) => {
     card: card ? { front: card.front, back: card.back } : null,
     mastered: cs.mastered,
     progress: masteryProgress(session),
-    block: blockInfo(session),
+    ...presentationProgress(session),
     retypeRequired,
     retype: presentRetype(session.pendingRetype),
     next: stripCorrect(session.current),
@@ -564,6 +597,7 @@ const retype = async (deckId, userId, payload) => {
     return {
       accepted: false,
       retypeRequired: true,
+      correctStreak: currentStreak(session),
       retype: presentRetype(pending),
       next: null
     }
@@ -585,7 +619,7 @@ const retype = async (deckId, userId, payload) => {
     accepted: true,
     retypeRequired: false,
     progress: masteryProgress(session),
-    block: blockInfo(session),
+    ...presentationProgress(session),
     retype: null,
     next: stripCorrect(session.current)
   }
@@ -609,6 +643,10 @@ const override = async (deckId, userId) => {
   cs.stage = lg.stageBefore
 
   applyOutcome(session, cs, LEARN_OUTCOME.CORRECT)
+  if ([LEARN_OUTCOME.WRONG, LEARN_OUTCOME.DONTKNOW].includes(lg.outcome)) {
+    session.stats.correctStreak = (session.roundFeedback.index < 0 ? 0 : lg.correctStreakBefore ?? 0) + 1
+  }
+  rememberRoundOutcome(session, session.step - 1, true)
   lg.outcome = LEARN_OUTCOME.CORRECT
   if (session.pendingRetype?.flashcardId === lg.flashcardId) session.pendingRetype = null
 
@@ -620,7 +658,7 @@ const override = async (deckId, userId) => {
     session.status = LEARN_SESSION_STATUS.COMPLETED
     session.completedAt = new Date()
     session.current = null
-  } else if (!session.current) {
+  } else if (!session.current || session.current.flashcardId === lg.flashcardId) {
     activateCards(session)
     issueNext(session, cmap)
   }
@@ -629,7 +667,7 @@ const override = async (deckId, userId) => {
   session.markModified('pendingRetype')
   session.markModified('lastGraded')
   await session.save()
-  return present(session, cmap)
+  return { ...present(session, cmap), summary: done ? buildSummary(session, cmap.byId) : null }
 }
 
 const reset = async (deckId, userId, { restart = false, resetProgress = false, mode, config } = {}) => {
@@ -637,7 +675,11 @@ const reset = async (deckId, userId, { restart = false, resetProgress = false, m
   await learnSessionModel.deleteOne({ userId, deckId, status: LEARN_SESSION_STATUS.IN_PROGRESS })
   if (resetProgress) {
     const flashcardIds = await flashcardModel.distinct('_id', { deckId })
-    await cardProgressModel.deleteMany({ userId, flashcardId: { $in: flashcardIds } })
+    const filter = { userId, flashcardId: { $in: flashcardIds } }
+    await cardProgressModel.deleteMany({ ...filter, starred: { $ne: true } })
+    await cardProgressModel.updateMany({ ...filter, starred: true }, {
+      $set: { status: LEARNING_STATUS.NEW, reviewCount: 0, lastReviewedAt: null, correctStreak: 0, nextReviewAt: null }
+    })
   }
   if (restart) {
     const session = await startOrResume(deckId, userId, { mode, config })

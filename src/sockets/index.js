@@ -7,6 +7,7 @@ import { sessionModel } from '../models/index.js'
 import { createRedisClient } from '../configs/redis.config.js'
 import { logger } from '../utils/index.js'
 import socketAuthMiddleware from './middlewares/socketAuth.middleware.js'
+import { setRoomNamespace } from './utils/roomEvents.js'
 import registerRoomHandlers from './handlers/room.handler.js'
 import registerChatHandlers from './handlers/chat.handler.js'
 import registerPomodoroHandlers from './handlers/pomodoro.handler.js'
@@ -32,6 +33,7 @@ const initSocket = (httpServer) => {
   // io.adapter(createAdapter(pubClient, subClient))
 
   const nsp = io.of('/study-rooms')
+  setRoomNamespace(nsp)
   nsp.use(socketAuthMiddleware)
 
   nsp.on('connection', (socket) => {
@@ -69,4 +71,11 @@ const emitDirectMessage = async (recipientId, message) => {
     .emit(SOCIAL_SOCKET_EVENT.DM_NEW, message)
 }
 
-export { initSocket, getIO, emitDirectMessage }
+function disconnectAccount(userId) {
+  if (!io) return
+  for (const namespace of ['/study-rooms', '/social']) {
+    io.of(namespace).in(`account:${userId}`).disconnectSockets(true)
+  }
+}
+
+export { initSocket, getIO, emitDirectMessage, disconnectAccount }

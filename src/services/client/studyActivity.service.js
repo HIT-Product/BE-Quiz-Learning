@@ -1,3 +1,4 @@
+import { guestStudy } from '../../utils/guestStudy.js'
 import { studyActivityModel } from '../../models/index.js'
 
 const STUDY_TIMEZONE = 'Asia/Ho_Chi_Minh'
@@ -72,6 +73,7 @@ const calculateStudyStreak = (dateKeys, todayKey = toDateKey()) => {
 }
 
 const recordStudyActivity = async (userId, source, occurredAt = new Date()) => {
+  if (guestStudy.getStore()) return
   const activityAt = new Date(occurredAt)
   const dateKey = toDateKey(activityAt)
   const filter = { userId, dateKey }

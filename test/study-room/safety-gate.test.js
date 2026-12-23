@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const readSource = (relativePath) => readFile(new URL(`../../${relativePath}`, import.meta.url), 'utf8')
 
-test('server disables the legacy close scheduler without discarding queued jobs', async () => {
+test('server replaces the legacy scheduler without discarding queued jobs', async () => {
   const source = await readSource('src/server.js')
   const removePosition = source.indexOf('removeJobScheduler')
   const listenPosition = source.indexOf('httpServer.listen')
@@ -12,8 +12,8 @@ test('server disables the legacy close scheduler without discarding queued jobs'
   assert.ok(removePosition >= 0)
   assert.ok(listenPosition > removePosition)
   assert.doesNotMatch(source, /\.drain\(true\)/)
-  assert.doesNotMatch(source, /upsertJobScheduler/)
-  assert.doesNotMatch(source, /createRoomMaintenanceWorker/)
+  assert.match(source, /upsertJobScheduler/)
+  assert.match(source, /createRoomMaintenanceWorker\(nsp\)/)
 })
 
 test('empty-room lifecycle updates emptySince without invoking legacy close', async () => {
@@ -113,6 +113,6 @@ test('leaderboard includes active study marks and exposes an authenticated refre
   assert.match(service, /activeStartedAt/)
   assert.match(service, /STUDY_MARK\(roomId, userId\)/)
   assert.match(handler, /'leaderboard:get'/)
-  assert.match(handler, /assertDeviceOwner/)
+  assert.match(handler, /assertCurrentRoomSession/)
   assert.match(handler, /buildLeaderboard\(roomId\)/)
 })

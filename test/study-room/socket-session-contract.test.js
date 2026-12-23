@@ -25,7 +25,7 @@ test('room leave is idempotent and stale sockets cannot clear a newer device ses
   const source = await readFile(handlerPath, 'utf8')
   const finishLeave = source.match(/const finishLeave =[\s\S]*?(?=const assertClaimAccepted)/)
   const leaveHandler = source.match(
-    /socket\.on\(\s*'room:leave',[\s\S]*?\n\s*\)\s*\n\s*\n\s*socket\.on\(\s*'leaderboard:get'/
+    /mutate\(\s*'room:leave',[\s\S]*?\n\s*\)\s*\n\s*\n\s*socket\.on\(\s*'leaderboard:get'/
   )
 
   assert.ok(finishLeave)

@@ -15,15 +15,16 @@ const POMODORO_JOB_NAME = {
 }
 
 const ROOM_MAINTENANCE_JOB_NAME = {
-  CLOSE_IDLE_ROOMS: 'close-idle-rooms'
+  CLOSE_IDLE_ROOMS: 'close-idle-rooms-v2'
 }
 
 const ROOM_MAINTENANCE_SCHEDULER_ID = {
-  CLOSE_IDLE_ROOMS: 'close-idle-rooms-every-15m'
+  LEGACY_CLOSE_IDLE_ROOMS: 'close-idle-rooms-every-15m',
+  CLOSE_IDLE_ROOMS: 'close-idle-rooms-every-minute'
 }
 
 const ROOM_MAINTENANCE_QUEUE_OPTIONS = {
-  CLOSE_IDLE_EVERY_MS: 15 * 60 * 1000,
+  CLOSE_IDLE_EVERY_MS: 60 * 1000,
   CONCURRENCY: 1
 }
 

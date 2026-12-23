@@ -1,4 +1,5 @@
 import mongoose, { model } from 'mongoose'
+import { guestStudyExpiry } from '../utils/guestStudy.js'
 
 import { LEARNING_STATUS, LEARNING_STATUSES } from '../constants/index.js'
 
@@ -31,6 +32,14 @@ const cardProgressSchema = new mongoose.Schema(
     lastReviewedAt: {
       type: Date,
       default: null
+    },
+    starred: { type: Boolean, default: false },
+    correctStreak: { type: Number, default: 0 },
+    nextReviewAt: { type: Date, default: null },
+    pendingReviewActivity: {
+      type: [new mongoose.Schema({ expectedReview: Date, reviewedAt: Date }, { _id: false })],
+      default: undefined,
+      select: false
     }
   },
   {
@@ -39,5 +48,7 @@ const cardProgressSchema = new mongoose.Schema(
 )
 
 cardProgressSchema.index({ userId: 1, flashcardId: 1 }, { unique: true })
+
+cardProgressSchema.plugin(guestStudyExpiry)
 
 export default model('CardProgress', cardProgressSchema)

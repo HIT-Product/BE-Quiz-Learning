@@ -1,4 +1,5 @@
 import { StatusCodes } from 'http-status-codes'
+import { recordCardReview } from './cardReview.service.js'
 
 import {
   DECK_VISIBILITY,
@@ -115,15 +116,7 @@ const submitAnswer = async (deckId, userId, payload) => {
   const status = nextStatus(current, isCorrect)
   const answeredAt = new Date()
 
-  const progress = await cardProgressModel.findOneAndUpdate(
-    { userId, flashcardId },
-    {
-      $set: { status, lastReviewedAt: answeredAt },
-      $inc: { reviewCount: 1 },
-      $setOnInsert: { userId, flashcardId }
-    },
-    { new: true, upsert: true }
-  )
+  const progress = await recordCardReview(userId, flashcardId, isCorrect, answeredAt, status)
 
   await recordStudyActivity(userId, STUDY_ACTIVITY_SOURCE.LEARN_SESSION, answeredAt)
 

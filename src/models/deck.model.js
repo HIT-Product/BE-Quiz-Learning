@@ -24,6 +24,7 @@ const deckSchema = new mongoose.Schema(
       enum: DECK_VISIBILITIES,
       default: DECK_VISIBILITY.PRIVATE
     },
+    moderationHidden: { type: Boolean, default: false },
     copiedFromId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Deck',

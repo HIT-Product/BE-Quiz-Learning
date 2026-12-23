@@ -18,6 +18,7 @@ const create = {
       .max(ROOM_LIMITS.MAX_PARTICIPANTS_HARD)
       .default(ROOM_LIMITS.MAX_PARTICIPANTS_DEFAULT),
     settings: Joi.object({
+      requireApproval: Joi.boolean().default(false),
       chatEnabled: Joi.boolean(),
       leaderboardEnabled: Joi.boolean(),
       cameraAllowed: Joi.boolean(),
@@ -38,8 +39,9 @@ const list = {
 
 const joinByCode = {
   body: Joi.object({
-    roomCode: Joi.string().trim().uppercase().alphanum().length(ROOM_LIMITS.ROOM_CODE_LENGTH).required()
-  })
+    roomCode: Joi.string().trim().uppercase().alphanum().length(ROOM_LIMITS.ROOM_CODE_LENGTH),
+    roomId: objectId
+  }).xor('roomCode', 'roomId')
 }
 
 const roomIdParam = {

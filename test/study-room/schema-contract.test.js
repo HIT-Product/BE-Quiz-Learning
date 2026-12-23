@@ -70,7 +70,7 @@ test('Plan 01 timing contracts have the expected values', () => {
   assert.equal(ROOM_LIMITS.HEARTBEAT_SECONDS, 25)
   assert.equal(ROOM_LIMITS.SWITCH_REQUEST_SECONDS, 60)
   assert.equal(ROOM_LIMITS.SWITCH_REQUESTS_PER_MINUTE, 5)
-  assert.equal(ROOM_LIMITS.EMPTY_CLOSE_MINUTES, 10)
+  assert.equal(ROOM_LIMITS.EMPTY_CLOSE_MINUTES, 5)
   assert.equal(ROOM_SESSION_TTL_SECONDS, ROOM_LIMITS.PRESENCE_STALE_SECONDS)
 })
 

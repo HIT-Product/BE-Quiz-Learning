@@ -17,6 +17,16 @@ const flashcardSchema = new mongoose.Schema(
       type: String,
       required: true
     },
+    ipa: String,
+    example: String,
+    sourceExcerpt: {
+      type: new mongoose.Schema({
+        excerpt: String,
+        page: Number,
+        label: String,
+        fileName: String
+      }, { _id: false })
+    },
     stem: {
       type: String,
       default: ''
