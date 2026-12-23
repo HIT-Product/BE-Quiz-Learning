@@ -1,0 +1,84 @@
+name: Quiz Learning
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Oracle production operation
+        type: choice
+        options: [check, deploy, rollback]
+        default: check
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.event_name != 'workflow_dispatch' || inputs.operation == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ./package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: docker build --tag quiz-ci:${{ github.sha }} .
+
+  oracle:
+    needs: ci
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.ci.result == 'success' || inputs.operation == 'check' || inputs.operation == 'rollback')
+    environment: oracle-production
+    concurrency:
+      group: oracle-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run restricted Oracle command
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+          HOST: ${{ secrets.ORACLE_HOST }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -f "$tmp/key" "$tmp/hosts"; rmdir "$tmp"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$tmp/key"
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > "$tmp/hosts"
+          unset SSH_KEY HOST_KEY
+          remote=(ssh -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts"
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 "opc@$HOST")
+          case "$OPERATION" in
+            check|rollback) "${remote[@]}" "$OPERATION" ;;
+            deploy)
+              latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+              [[ "$latest" == "$GITHUB_SHA" ]] || { echo "Run again on current main"; exit 1; }
+              git archive --format=tar.gz "$GITHUB_SHA" | "${remote[@]}" "deploy $GITHUB_SHA"
+              ;;
+            *) exit 1 ;;
+          esac
