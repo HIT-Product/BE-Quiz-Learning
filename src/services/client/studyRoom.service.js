@@ -199,7 +199,7 @@ const listMessages = async (roomId, userId, { before, limit }) => {
 
   const messages = await roomMessageModel
     .find(filter)
-    .populate('senderId', 'displayName avatar')
+    .populate('senderId', 'displayName avatarUrl')
     .sort({ createdAt: -1 })
     .limit(limit)
     .lean()
@@ -213,7 +213,7 @@ const leaderboard = async (roomId, userId) => {
   if (room.settings.leaderboardEnabled === false) throw new ApiError(403, 'Bảng xếp hạng đang tắt.')
   return roomParticipantModel
     .find({ roomId, bannedAt: null, ...joinedFilter })
-    .populate('userId', 'displayName avatar')
+    .populate('userId', 'displayName avatarUrl')
     .sort({ studySeconds: -1 })
     .limit(50)
     .lean()

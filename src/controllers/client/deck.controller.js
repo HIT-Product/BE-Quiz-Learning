@@ -11,8 +11,8 @@ const list = catchAsync(async (req, res) => {
 
 // [GET] /decks/public
 const listPublic = catchAsync(async (req, res) => {
-  const { q, sort, page, limit } = req.query
-  const result = await deckService.listPublic({ q, sort, page, limit })
+  const { q, sort, page, limit, hasCards } = req.query
+  const result = await deckService.listPublic({ q, sort, page, limit, hasCards })
   res.status(StatusCodes.OK).json(result)
 })
 

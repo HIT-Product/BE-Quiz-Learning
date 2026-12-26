@@ -35,6 +35,7 @@ const list = {
 const listPublic = {
   query: Joi.object({
     q: Joi.string().trim().max(100).optional(),
+    hasCards: Joi.boolean().optional(),
     sort: Joi.string().valid('newest', 'popular').default('newest'),
     page: Joi.number().integer().min(1).default(1),
     limit: Joi.number().integer().min(1).max(50).default(20)
