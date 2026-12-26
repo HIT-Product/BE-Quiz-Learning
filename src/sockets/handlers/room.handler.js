@@ -174,7 +174,7 @@ const registerRoomHandlers = (nsp, socket) => {
         }
 
         if (!claim.previousPresenceRaw) {
-          socket.to(`room:${roomId}`).emit('room:member-joined', { userId: String(userId) })
+          socket.to(`room:${roomId}`).emit('room:member-joined', { userId: String(userId), profile, role: participant.role })
         }
         return snapshot
       } catch (error) {

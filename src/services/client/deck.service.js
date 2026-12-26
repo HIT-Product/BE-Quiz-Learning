@@ -122,7 +122,7 @@ const copy = async (sourceDeckId, userId) => {
 
 const publicListFields = { title: 1, description: 1, cardCount: 1, copyCount: 1, updatedAt: 1, ownerId: 1 }
 
-const listPublic = async ({ q, sort, page, limit } = {}) => {
+const listPublic = async ({ q, sort, page, limit, hasCards } = {}) => {
   // Tự coerce + default vì middleware không ghi lại req.query, query params là string
   const pageNum = Math.max(1, Number(page) || 1)
   const limitNum = Math.min(50, Math.max(1, Number(limit) || 20))
@@ -130,6 +130,7 @@ const listPublic = async ({ q, sort, page, limit } = {}) => {
   const skip = (pageNum - 1) * limitNum
 
   const filter = { visibility: DECK_VISIBILITY.PUBLIC }
+  if (hasCards === 'true' || hasCards === true) filter.cardCount = { $gt: 0 }
   let order = { createdAt: -1, _id: -1 }
   let projection = publicListFields
   if (keyword) {

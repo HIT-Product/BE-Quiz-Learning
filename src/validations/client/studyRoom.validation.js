@@ -18,14 +18,14 @@ const create = {
       .max(ROOM_LIMITS.MAX_PARTICIPANTS_HARD)
       .default(ROOM_LIMITS.MAX_PARTICIPANTS_DEFAULT),
     settings: Joi.object({
-      requireApproval: Joi.boolean().default(false),
+      requireApproval: Joi.boolean().default(true),
       chatEnabled: Joi.boolean(),
       leaderboardEnabled: Joi.boolean(),
       cameraAllowed: Joi.boolean(),
       micAllowed: Joi.boolean(),
       screenShareAllowed: Joi.boolean(),
       micLocked: Joi.boolean()
-    }).default({})
+    }).default({ requireApproval: true })
   })
 }
 

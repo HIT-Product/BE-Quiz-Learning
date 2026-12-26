@@ -81,7 +81,7 @@ const studyRoomSchema = new mongoose.Schema(
       default: () => ({})
     },
     settings: {
-      requireApproval: { type: Boolean, default: false },
+      requireApproval: { type: Boolean, default: true },
       chatEnabled: { type: Boolean, default: true },
       leaderboardEnabled: { type: Boolean, default: true },
       cameraAllowed: { type: Boolean, default: true },

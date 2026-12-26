@@ -141,7 +141,7 @@ const buildRoomState = async (roomId, room) => {
     roomSessionService.listPresenceUserIds(roomId),
     roomMessageModel
       .find({ roomId, deletedAt: null })
-      .populate('senderId', 'displayName avatar')
+      .populate('senderId', 'displayName avatarUrl')
       .sort({ createdAt: -1 })
       .limit(50)
       .lean()
