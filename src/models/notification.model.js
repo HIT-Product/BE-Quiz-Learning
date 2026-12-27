@@ -11,12 +11,18 @@ const notificationSchema = new mongoose.Schema(
         entityId: { type: mongoose.Schema.Types.ObjectId, default: null },
         dedupKey: { type: String, default: null },
         data: { type: mongoose.Schema.Types.Mixed, default: {} },
-        readAt: { type: Date, default: null }
+        readAt: { type: Date, default: null },
+        inbox: { type: Boolean, default: true },
+        pendingDevices: [{ type: mongoose.Schema.Types.ObjectId }],
+        retryAt: Date,
+        attempts: { type: Number, default: 0 }
     },
     { timestamps: true }
 )
 
 notificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 })
+notificationSchema.index({ userId: 1, _id: -1 })
+notificationSchema.index({ retryAt: 1 }, { sparse: true })
 notificationSchema.index(
     { userId: 1, dedupKey: 1 },
     { unique: true, partialFilterExpression: { dedupKey: { $type: 'string' } } }

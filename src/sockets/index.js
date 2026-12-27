@@ -12,6 +12,8 @@ import registerRoomHandlers from './handlers/room.handler.js'
 import registerChatHandlers from './handlers/chat.handler.js'
 import registerPomodoroHandlers from './handlers/pomodoro.handler.js'
 import registerSocialHandlers from './handlers/social.handler.js'
+import { updatesChannel } from '../services/client/notificationDelivery.js'
+import { redisClient } from '../configs/redis.config.js'
 
 let io = null
 
@@ -47,9 +49,21 @@ const initSocket = (httpServer) => {
   })
 
   const social = io.of('/social')
+  const updates = createRedisClient()
+  updates.on('error', error => logger.warn('notification subscription: ' + error.name))
+  updates.subscribe(updatesChannel).catch(error => logger.warn(error.name))
+  updates.on('message', (_, id) => social.to('account:' + id).emit('notifications:refresh'))
+  httpServer.once('close', () => updates.disconnect())
   social.use(socketAuthMiddleware)
   social.on('connection', (socket) => {
     socket.join(`session:${socket.user.sessionId}`)
+    const key = 'notice:visible:' + socket.user._id + ':' + socket.data.deviceId
+    socket.on('notifications:visible', visible => {
+      if (visible === true) {
+        redisClient.multi().zremrangebyscore(key, 0, Date.now() - 35000).zadd(key, Date.now(), socket.id).expire(key, 40).exec().catch(() => {})
+      } else redisClient.zrem(key, socket.id).catch(() => {})
+    })
+    socket.on('disconnect', () => redisClient.zrem(key, socket.id).catch(() => {}))
     registerSocialHandlers(social, socket)
   })
 

@@ -30,6 +30,11 @@ const PRESENCE_STATUS = Object.freeze({
 })
 
 const NOTIFICATION_TYPE = Object.freeze({
+    REVIEW: 'review',
+    STREAK: 'streak',
+    PREMIUM: 'premium',
+    ANNOUNCEMENT: 'announcement',
+    INVITE: 'invite',
     FRIEND_REQUEST_RECEIVED: 'friend_request_received',
     FRIEND_REQUEST_ACCEPTED: 'friend_request_accepted',
     DIRECT_MESSAGE: 'direct_message'

@@ -17,6 +17,8 @@ import feedRouter from './feed.route.js'
 import learningPathRouter from './learningPath.route.js'
 import reviewQueueRouter from './reviewQueue.route.js'
 import reportRouter from './report.route.js'
+import notifications from './notification.route.js'
+import invitations from './invitation.route.js'
 
 const clientRouter = Router()
 
@@ -37,5 +39,7 @@ clientRouter.use('/dashboard', dashboardRouter)
 clientRouter.use('/learning-paths', learningPathRouter)
 clientRouter.use('/reviews', reviewQueueRouter)
 clientRouter.use('/reports', reportRouter)
+clientRouter.use('/notifications', notifications)
+clientRouter.use('/', invitations)
 
 export default clientRouter
