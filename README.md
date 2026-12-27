@@ -1,43 +1,31 @@
-# HITProduct Backend API
+# Quiz Learning Backend API
 
-Backend API cho hệ thống Quiz Learning, xây dựng bằng Node.js, Express, MongoDB và Redis.
+Backend của Quiz Learning quản lý tài khoản, bộ thẻ, lộ trình học và tiến độ ôn tập. API hỗ trợ tạo thẻ bằng AI, làm bài kiểm tra, học nhóm và nhắn tin theo thời gian thực.
 
-## Công nghệ chính
+- **API** dùng Node.js, Express, MongoDB và Mongoose.
+- **Tác vụ nền** dùng Redis và BullMQ. Worker gửi email chạy riêng với API.
+- **Phòng học** dùng Socket.IO để đồng bộ sự kiện và LiveKit cho âm thanh, hình ảnh.
+- **Xác thực** dùng JWT, cookie HttpOnly, OTP qua email và Google OAuth.
 
-- Node.js và Express
-- MongoDB/Mongoose
-- Redis, BullMQ và worker xử lý email
-- JWT, cookie HttpOnly và Google OAuth 2.0
-- PM2 để quản lý API và worker trong môi trường production
+## Cài đặt trên máy cá nhân
 
-## Yêu cầu hệ thống
-
-- Node.js và npm
-- MongoDB
-- Redis
-- PM2 (khi triển khai production)
-
-## Cài đặt project
+Dùng Node.js 22 như trong [Dockerfile](Dockerfile), npm, MongoDB và Redis. Nếu đã có mã nguồn, chạy `npm ci` tại thư mục chứa [package.json](package.json). Nếu cần tải mã nguồn, chạy các lệnh sau.
 
 ```bash
-git clone https://github.com/HIT-Product/BE-Quiz-Learning.git
+git clone --branch development https://github.com/HIT-Product/BE-Quiz-Learning.git
 cd BE-Quiz-Learning
 npm ci
 ```
 
-Tạo file môi trường:
-
-```bash
-cp .env.example .env
-```
-
-Trên Windows PowerShell:
+Tạo `.env` từ [tệp mẫu](.env.example) nếu chưa có. Trên PowerShell, dùng lệnh sau.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Điền đầy đủ giá trị trong `.env`:
+Trên Bash, dùng `test -f .env || cp .env.example .env`.
+
+Ví dụ dưới đây dùng MongoDB và Redis trên máy cá nhân. Thay các giá trị `replace-with-...` bằng chuỗi ngẫu nhiên riêng biệt và đặt `REDIS_PASSWORD` theo cấu hình Redis thực tế. Giữ lại các biến khác trong tệp mẫu.
 
 ```env
 # Server
@@ -104,7 +92,19 @@ import { cloudinary, isCloudinaryConfigured } from './configs/index.js'
 
 Google Cloud Console phải khai báo chính xác `GOOGLE_CALLBACK_URL` trong **Authorized redirect URIs**.
 
+### Cấu hình theo tính năng
+
+| Tính năng | Cấu hình |
+| --- | --- |
+| Email OTP | Điền `EMAIL_SMTP_USER` và `EMAIL_SMTP_PASS`, kiểm tra máy chủ SMTP và chạy worker để gửi thư. |
+| Redis từ nhà cung cấp | Dùng `REDIS_URL` với địa chỉ đầy đủ bắt đầu bằng `redis://` hoặc `rediss://`. |
+| Phòng học | Đặt `LIVEKIT_URL`, `LIVEKIT_API_KEY` và `LIVEKIT_API_SECRET` để cấp token truy cập media. |
+| Chống bot | Khi đặt `TURNSTILE_SECRET_KEY`, các yêu cầu đăng ký, đăng nhập và quên mật khẩu cần header `X-Turnstile-Token`. Đặt `TURNSTILE_HOSTNAMES` nếu cần giới hạn tên miền. |
+| AI và tra từ | AI mặc định tắt. Xem [hướng dẫn cấu hình AI và từ điển](docs/flashcard-ai.md) trước khi bật `FLASHCARD_AI_ENABLED` hoặc cấu hình nguồn từ điển. |
+
 ## Chạy ở môi trường phát triển
+
+Khởi động MongoDB và Redis trước khi chạy hai tiến trình bên dưới. Đặt `CLIENT_URL` trùng với địa chỉ frontend, kể cả cổng.
 
 Khởi động API:
 
@@ -118,32 +118,25 @@ Mở terminal khác để khởi động email worker:
 npm run dev:worker
 ```
 
-Mặc định:
+Với `PORT=3000`, frontend dùng `VITE_API_URL=http://localhost:3000/api/v1`. Đặt cả `VITE_SOCKET_ORIGIN` và `VITE_SOCKET_URL` thành `http://localhost:3000`.
 
-- Server: `http://localhost:3000`
-- API base URL: `http://localhost:3000/api/v1`
-- Swagger UI: `http://localhost:3000/api-docs`
+## Kiểm tra sau khi khởi động
+
+| Địa chỉ | Kết quả cần kiểm tra |
+| --- | --- |
+| [GET /health/live](http://localhost:3000/health/live) | Tiến trình API phản hồi. |
+| [GET /health/ready](http://localhost:3000/health/ready) | HTTP 200 khi API sẵn sàng. Nếu nhận HTTP 503, xem `checks.mongo` và `checks.redis`. |
+| [Swagger UI](http://localhost:3000/api-docs) | Tra cứu các API đã được mô tả trong Swagger. |
+
+Chạy `npm test` từ thư mục gốc để thực thi các tệp `test/**/*.test.js` bằng Node.js test runner.
 
 ## Chạy bằng Docker
 
-Project có hai cấu hình:
+[Compose local](compose.yaml) dựng API, worker, MongoDB và Redis. Với dịch vụ API, Compose ghi đè `MONGO_URI` trong `.env` bằng `mongodb://mongo:27017/hitproduct`. API và worker cùng kết nối đến Redis qua tên dịch vụ `redis` khi `REDIS_URL` để trống.
 
-- `compose.yaml`: build source và chạy local.
-- `compose.prod.yaml`: pull image đã publish, không cần source code hoặc `npm install`.
+Dù chạy trên máy cá nhân, Compose đặt `NODE_ENV=production`. Kiểm tra [các biến bắt buộc](src/configs/env.config.js) trước khi chạy. Cấu hình Google OAuth, thời hạn JWT và thông tin SMTP nếu bật gửi email. Mỗi giá trị `JWT_SECRET_LOGIN`, `JWT_SECRET_REFRESH` và `OTP_PEPPER` phải dài ít nhất 32 ký tự.
 
-Chuẩn bị môi trường:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Nếu MongoDB chạy trên máy host, khi API chạy trong Docker hãy đặt:
-
-```env
-MONGO_URI=mongodb://host.docker.internal:27017/quiz-learning
-```
-
-Chạy toàn bộ API, worker và Redis local:
+Xem [hướng dẫn triển khai](docs/deployment.md) nếu dùng [Compose production](compose.prod.yaml) với image đã phát hành.
 
 ```bash
 docker compose up -d --build
@@ -373,6 +366,36 @@ Các lỗi upload thường gặp: `400` khi thiếu/sai loại file, `401` khi 
 | PUT | `/decks/:deckId/cards/:cardId` | Bearer token | Sửa thẻ |
 | DELETE | `/decks/:deckId/cards/:cardId` | Bearer token | Xóa thẻ |
 
+### Tạo thẻ bằng AI và tra từ
+
+Các đường dẫn trong bảng dùng tiền tố `/decks/:deckId/cards` sau `/api/v1` và yêu cầu Bearer token. Kiểm tra khả năng của máy chủ trước khi hiển thị tùy chọn tải tài liệu.
+
+| Phương thức | Đường dẫn | Chức năng |
+| --- | --- | --- |
+| GET | `/ai-capabilities` | Kiểm tra tính năng AI khả dụng |
+| GET | `/dictionary` | Tra từ |
+| POST | `/ai-documents` | Đọc tài liệu để chọn nội dung tạo thẻ |
+| POST | `/ai-drafts` | Tạo bản nháp |
+| GET | `/ai-drafts/:draftId` | Mở lại bản nháp |
+| POST | `/ai-drafts/:draftId/regenerate` | Tạo lại nội dung thẻ |
+| POST | `/ai-drafts/:draftId/commit` | Lưu thẻ đã chọn vào bộ |
+
+### Lộ trình học và ôn tập đến hạn
+
+Các API sau yêu cầu Bearer token, kể cả khi xem lộ trình công khai.
+
+| Phương thức | Đường dẫn | Chức năng |
+| --- | --- | --- |
+| GET, POST | `/learning-paths` | Liệt kê hoặc tạo lộ trình cá nhân |
+| GET | `/learning-paths/public` | Khám phá lộ trình công khai |
+| GET | `/learning-paths/public/:pathId` | Xem chi tiết lộ trình công khai |
+| PUT | `/learning-paths/:pathId/bookmark` | Cập nhật trạng thái đánh dấu |
+| GET | `/learning-paths/saved` | Xem các lộ trình đã lưu |
+| POST | `/learning-paths/ai-drafts` | Tạo bản nháp lộ trình bằng AI |
+| GET | `/reviews/due` | Lấy thẻ đến hạn ôn tập của người đang đăng nhập |
+
+Xem [router bản nháp](src/routers/client/learningPathDraft.route.js) để chỉnh sửa đề cương, tạo thẻ theo bước và lưu lộ trình.
+
 ### Quiz — Chế độ Kiểm tra
 
 | Method | Endpoint | Xác thực | Chức năng |
@@ -461,7 +484,7 @@ Response trả thêm `studyStreak`:
 
 Một ngày học được ghi nhận sau khi review thẻ, trả lời trong learn session, nộp quiz hoặc phát sinh thời gian học hợp lệ trong phòng học. Nhiều hoạt động trong cùng ngày chỉ tính một ngày. Nếu ngày học gần nhất là hôm qua thì chuỗi hiện tại vẫn được giữ; nếu cũ hơn hôm qua thì `currentDays` bằng `0`.
 
-Thiết kế và contract đầy đủ xem tại [`docs/dashboard.md`](docs/dashboard.md). OpenAPI nằm trong [`swagger/swagger.json`](swagger/swagger.json).
+Xem [các tuyến API của dashboard](src/routers/client/dashboard.route.js). OpenAPI nằm trong [`swagger/swagger.json`](swagger/swagger.json).
 
 ### Admin Analytics
 
@@ -568,7 +591,24 @@ Chi co the nhan tin khi hai ben la ban be va chua chan nhau. `clientMessageId` t
 | --- | --- | --- | --- |
 | GET | `/feed` | Bearer token | Hoat dong gan day cua ban be (phan trang, loai tru nguoi bi chan) |
 
-## Vi du goi API
+### Phòng học và báo cáo
+
+Các thao tác sau yêu cầu Bearer token. Xem [router phòng học](src/routers/client/studyRoom.route.js) để tra cứu thêm các thao tác duyệt yêu cầu tham gia và kết thúc bài kiểm tra.
+
+| Phương thức | Đường dẫn | Chức năng |
+| --- | --- | --- |
+| GET, POST | `/study-rooms` | Liệt kê hoặc tạo phòng |
+| POST | `/study-rooms/join` | Yêu cầu tham gia phòng |
+| GET | `/study-rooms/:id/messages` | Xem tin nhắn trong phòng |
+| POST | `/study-rooms/:id/media-token` | Lấy token LiveKit |
+| GET, POST | `/study-rooms/:id/quiz` | Xem hoặc tạo bài kiểm tra |
+| POST | `/study-rooms/:id/quiz/submit` | Nộp bài |
+| GET | `/study-rooms/:id/leaderboard` | Xem bảng xếp hạng |
+| POST | `/reports` | Gửi báo cáo vi phạm |
+
+## Ví dụ gọi API
+
+Ví dụ đăng nhập dưới đây dùng môi trường chưa bật Turnstile. Khi bật, thêm `X-Turnstile-Token` vào `headers`.
 
 ```js
 const apiUrl = 'http://localhost:3000/api/v1'
@@ -599,7 +639,7 @@ Import collection:
 postman/HIT-Product.collection.json
 ```
 
-Cac bien chinh:
+Các biến chính trong collection
 
 - `baseUrl`: `http://localhost:3000/api/v1`
 - `accessToken`: tu luu sau khi xac thuc OTP dang ky hoac dang nhap
@@ -609,11 +649,11 @@ Cac bien chinh:
 - `folderId`, `deckId`, `cardId`: tu luu sau khi tao tuong ung
 - Cookie jar cua Postman tu luu refresh token
 
-Thu tu test nhanh trong Postman:
+Thử luồng đăng ký trong Postman
 
 1. Chay `Gui OTP Xac Thuc Email Dang Ky`.
 2. Lay OTP trong email va dien vao bien `registerOtp`.
 3. Chay `Xac Thuc OTP Dang Ky` de tao tai khoan va luu `accessToken`.
 4. Dung `Gui Lai OTP Xac Thuc Email Dang Ky` hoac `Gui Lai OTP Quen Mat Khau` khi can gui lai ma.
 
-Google Login su dung OAuth redirect. Neu Postman khong tu theo redirect, mo URL trong header `Location` bang trinh duyet.
+Nếu Postman không tự chuyển hướng khi đăng nhập Google, mở URL trong header `Location` bằng trình duyệt.
