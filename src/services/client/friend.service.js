@@ -98,7 +98,7 @@ const sendRequest = async (requesterId, addresseeId) => {
                     type: NOTIFICATION_TYPE.FRIEND_REQUEST_ACCEPTED,
                     entityType: 'Friendship',
                     entityId: accepted._id,
-                    dedupKey: `friend_request_accepted:${accepted._id}`
+                    dedupKey: `friend_request_accepted:${accepted._id}:${+accepted.requestedAt}`
                 })
                 return { friendship: accepted, autoAccepted: true }
             }
@@ -126,7 +126,17 @@ const sendRequest = async (requesterId, addresseeId) => {
                 },
                 { new: true }
             )
-            if (reopened) return { friendship: reopened, autoAccepted: false }
+            if (reopened) {
+                void createNotification({
+                    userId: addresseeId,
+                    actorId: requesterId,
+                    type: NOTIFICATION_TYPE.FRIEND_REQUEST_RECEIVED,
+                    entityType: 'Friendship',
+                    entityId: reopened._id,
+                    dedupKey: `friend_request_received:${reopened._id}:${+reopened.requestedAt}`
+                })
+                return { friendship: reopened, autoAccepted: false }
+            }
             continue
         }
 
@@ -145,7 +155,7 @@ const sendRequest = async (requesterId, addresseeId) => {
                 type: NOTIFICATION_TYPE.FRIEND_REQUEST_RECEIVED,
                 entityType: 'Friendship',
                 entityId: friendship._id,
-                dedupKey: `friend_request_received:${friendship._id}`
+                dedupKey: `friend_request_received:${friendship._id}:${+friendship.requestedAt}`
             })
             return { friendship, autoAccepted: false }
         } catch (error) {
@@ -179,7 +189,7 @@ const acceptRequest = async (requestId, addresseeId) => {
             type: NOTIFICATION_TYPE.FRIEND_REQUEST_ACCEPTED,
             entityType: 'Friendship',
             entityId: friendship._id,
-            dedupKey: `friend_request_accepted:${friendship._id}`
+            dedupKey: `friend_request_accepted:${friendship._id}:${+friendship.requestedAt}`
         })
         return friendship
     }

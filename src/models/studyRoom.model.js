@@ -75,7 +75,9 @@ const studyRoomSchema = new mongoose.Schema(
       type: pomodoroStateSchema,
       default: () => ({})
     },
+    inviteReservation: { type: Date, select: false },
     settings: {
+      membersCanInvite: { type: Boolean, default: true },
       chatEnabled: { type: Boolean, default: true },
       leaderboardEnabled: { type: Boolean, default: true },
       cameraAllowed: { type: Boolean, default: true },
