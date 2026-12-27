@@ -26,6 +26,7 @@
     "pdfjs-dist": "6.5.438",
     "socket.io": "^4.8.3",
     "swagger-ui-express": "5.0.1",
+    "web-push": "4.0.0",
     "winston": "^3.19.0",
     "yauzl": "3.4.0"
   },

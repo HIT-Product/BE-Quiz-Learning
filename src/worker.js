@@ -1,7 +1,12 @@
 import { initWorkers } from './workers/index.js'
 import { logger } from './utils/index.js'
 
-const { emailWorker } = initWorkers()
+import mongoose from 'mongoose'
+import { connectDB } from './configs/index.js'
+import { redisClient } from './configs/redis.config.js'
+
+await connectDB()
+const workers = await initWorkers()
 
 logger.info('Worker process started')
 
@@ -14,7 +19,9 @@ const shutdown = async (signal) => {
   logger.info(`Received ${signal}, shutting down worker...`)
 
   try {
-    await emailWorker.close()
+    await Promise.all(Object.values(workers).map(worker => worker.close()))
+    redisClient.disconnect()
+    await mongoose.disconnect()
     logger.info('Worker process shut down gracefully.')
     process.exit(0)
   } catch (error) {
